@@ -10,7 +10,7 @@ import {
   appSettingsTable,
   devicePrintersTable,
 } from "@workspace/db/schema";
-import { eq, desc, and, gte, lt, sql, inArray } from "drizzle-orm";
+import { eq, desc, and, gte, lt, sql, inArray, ne, isNull } from "drizzle-orm";
 import { parseBranchScope, branchEq, resolveWriteBranchId } from "../lib/branch-scope";
 import {
   ensureSalesDeviceColumns,
@@ -401,6 +401,32 @@ router.post("/", async (req, res) => {
       message: "عيّن فرعاً لهذه الطاولة/الغرفة/الشخص أولاً",
     });
     return;
+  }
+
+  /** A new dine-in invoice cannot reuse a seat that still has غير واصل. Edit that invoice instead. */
+  if (type === "dine_in" && tableId != null && Number.isFinite(Number(tableId))) {
+    const [unpaidOnSeat] = await db
+      .select({ id: ordersTable.id })
+      .from(ordersTable)
+      .where(
+        and(
+          eq(ordersTable.tableId, Number(tableId)),
+          eq(ordersTable.type, "dine_in"),
+          ne(ordersTable.status, "cancelled"),
+          ne(ordersTable.status, "paid"),
+          isNull(ordersTable.paymentMethod)
+        )
+      )
+      .limit(1);
+    if (unpaidOnSeat) {
+      const unpaidSeatMessage =
+        "هذه الطاولة أو الغرفة أو الشخص لديه فاتورة غير واصل. عدّلها من تعديل القوائم.";
+      res.status(409).json({
+        error: unpaidSeatMessage,
+        message: unpaidSeatMessage,
+      });
+      return;
+    }
   }
 
   /** Cannot create any sales list without an open shift for this branch */

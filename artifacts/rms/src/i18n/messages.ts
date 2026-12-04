@@ -772,6 +772,9 @@ const ar: Messages = {
   "pos.returnLine": "مرجوع",
   "pos.openOnCashier": "في الكاشير",
   "pos.openOnKitchen": "في المطبخ",
+  "pos.seatHasUnpaid":
+    "هذه الطاولة أو الغرفة أو الشخص لديه فاتورة غير واصل. عدّلها من تعديل القوائم.",
+  "pos.unpaidSeat": "غير واصل",
   "pos.noOpenSeats": "لا توجد قوائم مخزّنة لهذا اليوم",
   "pos.listStatus.pending": "كاشير",
   "pos.listStatus.confirmed": "مؤكد",
@@ -2016,6 +2019,9 @@ const en: Messages = {
   "pos.returnLine": "Return",
   "pos.openOnCashier": "On cashier",
   "pos.openOnKitchen": "On kitchen",
+  "pos.seatHasUnpaid":
+    "This table, room, or person already has an unpaid invoice. Edit it from Edit lists.",
+  "pos.unpaidSeat": "Unpaid",
   "pos.noOpenSeats": "No stored lists for today",
   "pos.listStatus.pending": "Cashier",
   "pos.listStatus.confirmed": "Confirmed",
@@ -3223,6 +3229,9 @@ const ku: Messages = {
   "pos.returnLine": "زڤڕاندن",
   "pos.openOnCashier": "ل کاشێری",
   "pos.openOnKitchen": "ل مەتبەخێ",
+  "pos.seatHasUnpaid":
+    "ئەڤ مێز یان ژوور یان کەس فاتورەکا نەگەهشتی هەیە. ژ دەستکاریکرنا لیستا دەستکاری بکە.",
+  "pos.unpaidSeat": "نەگەهشتی",
   "pos.noOpenSeats": "لیستێن هەلگیرای بۆ ئەڤرۆ نینن",
   "pos.listStatus.pending": "کاشێر",
   "pos.listStatus.confirmed": "پشتڕاستکری",

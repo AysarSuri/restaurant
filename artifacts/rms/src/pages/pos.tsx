@@ -456,6 +456,29 @@ export default function POS() {
     editListsUnpaid,
   ]);
 
+  /**
+   * Seats that already have a غير واصل dine-in invoice.
+   * The seat of the invoice currently open in «تعديل القوائم» stays selectable.
+   */
+  const unpaidSeatIds = useMemo(() => {
+    const blocked = new Set<number>();
+    let editingSeatId: number | null = null;
+    if (editingOrderId != null) {
+      const editing = todayBranchOrders.find((order) => order.id === editingOrderId);
+      const seatId = editing?.tableId ?? selectedTableId;
+      editingSeatId = seatId != null ? Number(seatId) : null;
+    }
+    for (const order of todayBranchOrders) {
+      if (order.tableId == null) continue;
+      if (order.type != null && order.type !== "dine_in") continue;
+      if (isPosOrderReceived(order)) continue;
+      if (editingOrderId != null && order.id === editingOrderId) continue;
+      blocked.add(Number(order.tableId));
+    }
+    if (editingSeatId != null) blocked.delete(editingSeatId);
+    return blocked;
+  }, [todayBranchOrders, editingOrderId, selectedTableId]);
+
   const openSeatStages = useMemo(() => {
     const map = new Map<number, { cashier: boolean; kitchen: boolean }>();
     for (const order of todayBranchOrders) {
@@ -823,8 +846,21 @@ export default function POS() {
     return null;
   };
 
+  const unpaidSeatBlockReason = () => {
+    if (editingOrderId != null) return null;
+    if (orderType !== "dine_in" || selectedTableId == null) return null;
+    if (!unpaidSeatIds.has(selectedTableId)) return null;
+    return t("pos.seatHasUnpaid");
+  };
+
   const openCheckout = () => {
     if (salesPaymentAt === "loading") return;
+    const unpaidBlocked = unpaidSeatBlockReason();
+    if (unpaidBlocked) {
+      toast({ title: unpaidBlocked, variant: "destructive" });
+      setSelectedTableId(null);
+      return;
+    }
     const blocked = deliveryBlockReason();
     if (blocked) {
       toast({ title: blocked, variant: "destructive" });
@@ -1110,6 +1146,12 @@ export default function POS() {
     const blocked = deliveryBlockReason();
     if (blocked) {
       toast({ title: blocked, variant: "destructive" });
+      return;
+    }
+    const unpaidBlocked = unpaidSeatBlockReason();
+    if (unpaidBlocked) {
+      toast({ title: unpaidBlocked, variant: "destructive" });
+      setSelectedTableId(null);
       return;
     }
     if (editingOrderId == null) {
@@ -2568,6 +2610,7 @@ export default function POS() {
                   const isSelected = selectedTableId === person.id;
                   const name = String(person.number);
                   const openStage = openSeatStages.get(person.id);
+                  const blockedUnpaid = unpaidSeatIds.has(person.id);
                   return (
                     <motion.button
                       key={person.id}
@@ -2576,10 +2619,16 @@ export default function POS() {
                       initial={{ opacity: 0, y: 8 }}
                       animate={{ opacity: 1, y: 0 }}
                       transition={{ delay: Math.min(idx * 0.025, 0.3) }}
-                      onClick={() => selectPerson(person)}
+                      onClick={() => {
+                        if (blockedUnpaid) {
+                          toast({ title: t("pos.seatHasUnpaid"), variant: "destructive" });
+                          return;
+                        }
+                        selectPerson(person);
+                      }}
                       className={`w-full text-start px-4 sm:px-5 py-3.5 sm:py-4 flex items-center gap-3 sm:gap-4 transition-colors cursor-pointer ${
                         isSelected ? "bg-primary/10" : "hover:bg-primary/5"
-                      } ${isUpdatingPerson ? "opacity-60" : ""}`}
+                      } ${isUpdatingPerson || blockedUnpaid ? "opacity-60" : ""}`}
                     >
                       <div
                         className={`w-11 h-11 sm:w-12 sm:h-12 rounded-2xl flex items-center justify-center text-sm sm:text-base font-extrabold border flex-shrink-0 ${
@@ -2603,6 +2652,11 @@ export default function POS() {
                             <Users className="w-3 h-3 text-primary/80" />
                             <span className="font-display">{person.capacity}</span>
                           </span>
+                          {blockedUnpaid && (
+                            <span className="rounded-full bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30 px-2 py-0.5 text-[10px] font-extrabold">
+                              {t("pos.unpaidSeat")}
+                            </span>
+                          )}
                           {openStage?.cashier && (
                             <span className="rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 px-2 py-0.5 text-[10px] font-extrabold">
                               {t("pos.openOnCashier")}
@@ -2649,24 +2703,29 @@ export default function POS() {
               {pickerSeats.map((table, idx) => {
                 const meta = TABLE_STATUS_META[table.status] ?? TABLE_STATUS_META.available;
                 const openStage = openSeatStages.get(table.id);
-                // Allow pick when available/occupied or already has an open invoice
+                const blockedUnpaid = unpaidSeatIds.has(table.id);
                 const canPick =
-                  table.status === "available" ||
-                  table.status === "occupied" ||
-                  Boolean(openStage);
+                  !blockedUnpaid &&
+                  (table.status === "available" ||
+                    table.status === "occupied" ||
+                    Boolean(openStage));
                 const isSelected = selectedTableId === table.id;
                 const isRoom = pickerEntityType === "room";
                 return (
                   <motion.button
                     key={table.id}
                     type="button"
-                    disabled={!canPick}
+                    disabled={!canPick && !blockedUnpaid}
                     initial={{ opacity: 0, y: 12 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ delay: Math.min(idx * 0.03, 0.35) }}
                     whileHover={canPick ? { y: -4 } : undefined}
                     whileTap={canPick ? { scale: 0.97 } : undefined}
                     onClick={() => {
+                      if (blockedUnpaid) {
+                        toast({ title: t("pos.seatHasUnpaid"), variant: "destructive" });
+                        return;
+                      }
                       if (!canPick) return;
                       setSelectedTableId(table.id);
                       closeSeatPicker();
@@ -2689,6 +2748,11 @@ export default function POS() {
                           <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
                           {t(seatStatusLabelKey(table.status))}
                         </div>
+                        {blockedUnpaid && (
+                          <span className="rounded-full bg-rose-500/90 px-2 py-0.5 text-[9px] font-extrabold text-white shadow-sm">
+                            {t("pos.unpaidSeat")}
+                          </span>
+                        )}
                         {openStage && (
                           <div className="flex flex-wrap items-center justify-center gap-1">
                             {openStage.cashier && (
