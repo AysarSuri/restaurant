@@ -65,28 +65,34 @@ function paymentAtFromDevice(
 
 async function resolveDeviceSalesRouting(
   deviceKey?: string | null,
-  orderType?: unknown
+  orderType?: unknown,
+  branchId?: number | null
 ) {
   const type = normalizeOrderType(orderType);
   const key = String(deviceKey ?? "").trim();
-  if (key) {
-    const [device] = await db
-      .select({
-        salesPaymentAt: devicePrintersTable.salesPaymentAt,
-        salesPaymentAtDineIn: devicePrintersTable.salesPaymentAtDineIn,
-        salesPaymentAtTakeaway: devicePrintersTable.salesPaymentAtTakeaway,
-        salesPaymentAtDelivery: devicePrintersTable.salesPaymentAtDelivery,
-        salesSendToKitchen: devicePrintersTable.salesSendToKitchen,
-      })
-      .from(devicePrintersTable)
-      .where(eq(devicePrintersTable.deviceKey, key))
-      .limit(1);
-    if (device) {
-      return {
-        paymentAt: paymentAtFromDevice(device, type),
-        sendToKitchen: device.salesSendToKitchen !== false,
-      };
-    }
+  const paymentCols = {
+    branchId: devicePrintersTable.branchId,
+    deviceKey: devicePrintersTable.deviceKey,
+    salesPaymentAt: devicePrintersTable.salesPaymentAt,
+    salesPaymentAtDineIn: devicePrintersTable.salesPaymentAtDineIn,
+    salesPaymentAtTakeaway: devicePrintersTable.salesPaymentAtTakeaway,
+    salesPaymentAtDelivery: devicePrintersTable.salesPaymentAtDelivery,
+    salesSendToKitchen: devicePrintersTable.salesSendToKitchen,
+  };
+  const rows = await db.select(paymentCols).from(devicePrintersTable);
+  const bid =
+    branchId != null && Number.isFinite(Number(branchId)) ? Number(branchId) : null;
+  const onBranch = (row: { branchId: number | null }) =>
+    bid == null || row.branchId == null || Number(row.branchId) === bid;
+  const own = key ? rows.find((row) => row.deviceKey === key) : undefined;
+  const here = rows.filter(onBranch);
+  const device = own ?? (here.length === 1 ? here[0] : undefined) ?? (rows.length === 1 ? rows[0] : undefined);
+
+  if (device) {
+    return {
+      paymentAt: paymentAtFromDevice(device, type),
+      sendToKitchen: device.salesSendToKitchen !== false,
+    };
   }
 
   const [settings] = await db.select().from(appSettingsTable).limit(1);
@@ -440,15 +446,18 @@ router.post("/", async (req, res) => {
   }
   const total = subtotal - discountAmt + tax + deliveryFeeAmt;
 
-  const routing = await resolveDeviceSalesRouting(deviceKey, type);
+  const routing = await resolveDeviceSalesRouting(deviceKey, type, resolvedBranchId);
   const validPay =
     paymentMethod === "cash" || paymentMethod === "card" || paymentMethod === "transfer"
       ? paymentMethod
       : undefined;
 
-  /** Tablet table-order always lands unpaid on cashier for review/collect */
+  /**
+   * Table-order, and any type whose device setting is «من شاشة الكاشير»,
+   * stays unpaid. A payment method sent from POS must not mark it received.
+   */
   const collectAtCashier =
-    orderSource === "table_order" || (routing.paymentAt === "cashier" && !validPay);
+    orderSource === "table_order" || routing.paymentAt === "cashier";
   const resolvedCardId = collectAtCashier
     ? null
     : parseOrderCardId(validPay, cardId);
