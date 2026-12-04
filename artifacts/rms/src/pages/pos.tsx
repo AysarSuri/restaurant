@@ -47,6 +47,7 @@ import {
   DEVICE_PRINTERS_QUERY_KEY,
   DEVICE_PRINTERS_REQUEST,
   resolveDevicePrinter,
+  resolveSalesPaymentPlace,
 } from "@/lib/device-printer-query";
 import { useDeviceVirtualKeyboard } from "@/hooks/use-device-virtual-keyboard";
 import { useDeviceVirtualNumericKeypad } from "@/hooks/use-device-virtual-numeric-keypad";
@@ -208,7 +209,7 @@ export default function POS() {
   const { data: appSettings } = useGetSettings();
   const { data: paymentCards } = useGetCards();
   const { data: branches } = useGetBranches();
-  const { data: devicePrinters } = useGetDevicePrinters({
+  const { data: devicePrinters, isFetched: printersFetched } = useGetDevicePrinters({
     query: { queryKey: DEVICE_PRINTERS_QUERY_KEY },
     request: DEVICE_PRINTERS_REQUEST,
   });
@@ -277,20 +278,17 @@ export default function POS() {
   const [orderType, setOrderType] = useState<OrderType>("dine_in");
 
   const salesPaymentAt = useMemo(() => {
-    if (!devicePrinter) return "pos" as const;
-    const legacy = devicePrinter.salesPaymentAt === "cashier" ? "cashier" : "pos";
-    const byType =
-      orderType === "takeaway"
-        ? devicePrinter.salesPaymentAtTakeaway
-        : orderType === "delivery"
-          ? devicePrinter.salesPaymentAtDelivery
-          : devicePrinter.salesPaymentAtDineIn;
-    if (byType == null) return legacy;
-    return byType === "cashier" ? ("cashier" as const) : ("pos" as const);
-  }, [devicePrinter, orderType]);
-  /** Pay at POS — always show cash/card + received form (kitchen toggle is independent) */
+    if (!printersFetched) return "loading" as const;
+    return resolveSalesPaymentPlace(
+      devicePrinters,
+      deviceKey,
+      selectedBranchId,
+      orderType
+    );
+  }, [printersFetched, devicePrinters, deviceKey, selectedBranchId, orderType]);
+  /** Pay at POS — cash/card form. Unknown until this device's sales setting loads. */
   const payAtPos = salesPaymentAt === "pos";
-  /** Save invoice for cashier collection — no payment dialog */
+  /** Save invoice for cashier collection — no payment dialog on POS */
   const saveForCashier = salesPaymentAt === "cashier";
   const [selectedTableId, setSelectedTableId] = useState<number | null>(null);
   const [deliveryAddress, setDeliveryAddress] = useState("");
@@ -338,6 +336,11 @@ export default function POS() {
   }, [textKeyboardEnabled]);
 
   const [orderSuccess, setOrderSuccess] = useState(false);
+
+  useEffect(() => {
+    if (payAtPos || orderSuccess) return;
+    setIsCheckoutOpen(false);
+  }, [payAtPos, orderSuccess]);
   /** When set, POS is editing an existing stored order (load items + save via update). */
   const [editingOrderId, setEditingOrderId] = useState<number | null>(null);
   /** Invoice loaded from guest tablet «طلب طاولة» */
@@ -815,6 +818,7 @@ export default function POS() {
   };
 
   const openCheckout = () => {
+    if (salesPaymentAt === "loading") return;
     const blocked = deliveryBlockReason();
     if (blocked) {
       toast({ title: blocked, variant: "destructive" });
@@ -1586,6 +1590,7 @@ export default function POS() {
               isLoading={saveForCashier && isSavingOrder}
               disabled={
                 cart.length === 0 ||
+                salesPaymentAt === "loading" ||
                 (orderType === "dine_in" && !selectedTableId) ||
                 !deliveryReady ||
                 isSavingOrder
@@ -1596,9 +1601,9 @@ export default function POS() {
                 ? t("pos.chooseSeatFirst")
                 : orderType === "delivery" && !deliveryReady
                   ? t("pos.deliveryRequiresAll")
-                  : saveForCashier
-                    ? t("pos.saveInvoice")
-                    : t("pos.payAndInvoice")}
+                  : payAtPos
+                    ? t("pos.payAndInvoice")
+                    : t("pos.saveInvoice")}
             </Button>
           </div>
         </div>
@@ -2744,7 +2749,13 @@ export default function POS() {
       <Dialog
         isOpen={isCheckoutOpen}
         onClose={() => !orderSuccess && setIsCheckoutOpen(false)}
-        title={orderSuccess ? t("tableOrder.success") : t("pos.choosePayment")}
+        title={
+          orderSuccess
+            ? t("tableOrder.success")
+            : payAtPos
+              ? t("pos.choosePayment")
+              : t("pos.saveInvoice")
+        }
         maxWidth="max-w-lg"
       >
         {orderSuccess ? (
@@ -2771,7 +2782,7 @@ export default function POS() {
               {t("pos.newOrder")}
             </Button>
           </div>
-        ) : (
+        ) : payAtPos ? (
           <div className="space-y-4">
             {orderType === "dine_in" && selectedTable && (
               <div className="px-4 py-2.5 bg-primary/10 rounded-xl text-primary text-sm font-semibold flex items-center gap-2">
@@ -3068,7 +3079,7 @@ export default function POS() {
               </p>
             )}
           </div>
-        )}
+        ) : null}
       </Dialog>
 
       <Dialog
