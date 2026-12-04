@@ -13,7 +13,7 @@ import {
   type AppSettings,
   type DevicePrinter,
 } from "@workspace/api-client-react";
-import { DEVICE_PRINTERS_QUERY_KEY } from "@/lib/device-printer-query";
+import { DEVICE_PRINTERS_QUERY_KEY, salesOptionsForBranch } from "@/lib/device-printer-query";
 import {
   getKeyboardDefaultLang,
   resolveClickSoundEnabled,
@@ -176,7 +176,7 @@ const PRINTER_PRESETS = [
 export default function SettingsPage() {
   const { t, locale, setLocale } = useI18n();
   const queryClient = useQueryClient();
-  const { selectedBranchId } = useBranch();
+  const { selectedBranchId, branchLabel } = useBranch();
   const { locked, forcedBranchId, filterOptions } = useScopedBranch();
   const { data: settings } = useGetSettings();
   // Always load the full device list (ignore branch header) so a saved printer
@@ -516,19 +516,38 @@ export default function SettingsPage() {
       virtualKeyboard?: boolean;
       clickSound?: boolean;
     },
-    opts?: { successKey?: string; errorKey?: string }
+    opts?: { successKey?: string; errorKey?: string; salesBranchId?: number | null }
   ) => {
     clearSaveFlash();
     setSaveMsg("");
     setSaveErr("");
+    const salesBranchId =
+      opts?.salesBranchId != null && Number.isFinite(Number(opts.salesBranchId))
+        ? Number(opts.salesBranchId)
+        : row.branchId != null
+          ? Number(row.branchId)
+          : null;
+    const slice = salesBranchId != null ? salesOptionsForBranch(row, salesBranchId) : null;
+    const salesBase: DevicePrinter = slice
+      ? { ...row, ...slice }
+      : opts?.salesBranchId != null
+        ? {
+            ...row,
+            salesPaymentAt: "pos",
+            salesPaymentAtDineIn: "pos",
+            salesPaymentAtTakeaway: "pos",
+            salesPaymentAtDelivery: "pos",
+            salesSendToKitchen: true,
+          }
+        : row;
     const nextDineIn =
-      patch.salesPaymentAtDineIn ?? paymentAtForType(row, "dine_in");
+      patch.salesPaymentAtDineIn ?? paymentAtForType(salesBase, "dine_in");
     const nextTakeaway =
-      patch.salesPaymentAtTakeaway ?? paymentAtForType(row, "takeaway");
+      patch.salesPaymentAtTakeaway ?? paymentAtForType(salesBase, "takeaway");
     const nextDelivery =
-      patch.salesPaymentAtDelivery ?? paymentAtForType(row, "delivery");
+      patch.salesPaymentAtDelivery ?? paymentAtForType(salesBase, "delivery");
     const nextKitchen =
-      patch.salesSendToKitchen ?? row.salesSendToKitchen !== false;
+      patch.salesSendToKitchen ?? salesBase.salesSendToKitchen !== false;
     const nextFullscreen =
       "formsFullscreen" in patch
         ? Boolean(patch.formsFullscreen)
@@ -554,13 +573,24 @@ export default function SettingsPage() {
     const nextClickSound =
       "clickSound" in patch ? Boolean(patch.clickSound) : Boolean(row.clickSound);
 
-    const optimistic: DevicePrinter = {
-      ...row,
+    const branchSlice = {
       salesPaymentAt: nextDineIn,
       salesPaymentAtDineIn: nextDineIn,
       salesPaymentAtTakeaway: nextTakeaway,
       salesPaymentAtDelivery: nextDelivery,
       salesSendToKitchen: nextKitchen,
+    };
+    const writesHomeBranch =
+      salesBranchId == null ||
+      row.branchId == null ||
+      Number(row.branchId) === salesBranchId;
+    const optimistic: DevicePrinter = {
+      ...row,
+      ...(writesHomeBranch ? branchSlice : {}),
+      salesByBranch: {
+        ...(row.salesByBranch ?? {}),
+        ...(salesBranchId != null ? { [String(salesBranchId)]: branchSlice } : {}),
+      },
       formsFullscreen: nextFullscreen,
       virtualNumericKeypad: nextNumericKeypad,
       virtualKeyboard: nextVirtualKeyboard,
@@ -598,6 +628,7 @@ export default function SettingsPage() {
           salesPaymentAtTakeaway: nextTakeaway,
           salesPaymentAtDelivery: nextDelivery,
           salesSendToKitchen: nextKitchen,
+          salesBranchId,
           formsFullscreen: nextFullscreen,
           virtualNumericKeypad: nextNumericKeypad,
           virtualKeyboard: nextVirtualKeyboard,
@@ -641,6 +672,13 @@ export default function SettingsPage() {
                       updated.salesSendToKitchen != null
                         ? updated.salesSendToKitchen !== false
                         : nextKitchen,
+                    salesByBranch: {
+                      ...(row.salesByBranch ?? {}),
+                      ...(updated.salesByBranch ?? {}),
+                      ...(salesBranchId != null
+                        ? { [String(salesBranchId)]: branchSlice }
+                        : {}),
+                    },
                     formsFullscreen: nextFullscreen,
                     virtualNumericKeypad: nextNumericKeypad,
                     virtualKeyboard: nextVirtualKeyboard,
@@ -1037,7 +1075,27 @@ export default function SettingsPage() {
           ) : (
             <div className="space-y-4">
               {(printers ?? []).map((row) => {
-                const kitchenOn = row.salesSendToKitchen !== false;
+                const salesBranchId =
+                  selectedBranchId !== "all"
+                    ? selectedBranchId
+                    : row.branchId != null
+                      ? Number(row.branchId)
+                      : null;
+                const slice =
+                  salesBranchId != null ? salesOptionsForBranch(row, salesBranchId) : null;
+                const view: DevicePrinter = {
+                  ...row,
+                  salesPaymentAt: slice?.salesPaymentAt ?? "pos",
+                  salesPaymentAtDineIn: slice?.salesPaymentAtDineIn ?? "pos",
+                  salesPaymentAtTakeaway: slice?.salesPaymentAtTakeaway ?? "pos",
+                  salesPaymentAtDelivery: slice?.salesPaymentAtDelivery ?? "pos",
+                  salesSendToKitchen: slice?.salesSendToKitchen ?? true,
+                };
+                const kitchenOn = view.salesSendToKitchen !== false;
+                const optionBranchName =
+                  selectedBranchId !== "all"
+                    ? branchLabel
+                    : row.branchName?.trim() || branchLabel;
                 const isMine = row.deviceKey === deviceKey;
                 const paymentRows: {
                   type: SalesPaymentOrderType;
@@ -1092,7 +1150,7 @@ export default function SettingsPage() {
                           ) : null}
                         </div>
                         <p className="text-xs text-muted-foreground font-semibold mt-1">
-                          {row.branchName?.trim() || t("branch.noneSpecified")}
+                          {optionBranchName || t("branch.noneSpecified")}
                           {row.printerName?.trim() ? ` · ${row.printerName}` : ""}
                         </p>
                       </div>
@@ -1102,9 +1160,13 @@ export default function SettingsPage() {
                       <p className="text-sm font-extrabold mb-2">{t("settings.kitchenIndependent")}</p>
                       <button
                         type="button"
-                        disabled={updatingPrinter}
+                        disabled={updatingPrinter || salesBranchId == null}
                         onClick={() =>
-                          handleSaveDeviceSales(row, { salesSendToKitchen: !kitchenOn })
+                          handleSaveDeviceSales(
+                            row,
+                            { salesSendToKitchen: !kitchenOn },
+                            { salesBranchId }
+                          )
                         }
                         className={`w-full text-start rounded-2xl border-2 p-4 transition-all touch-manipulation ${
                           kitchenOn
@@ -1160,7 +1222,7 @@ export default function SettingsPage() {
                             selectedBorder,
                             selectedBg,
                           }) => {
-                            const paymentAt = paymentAtForType(row, type);
+                            const paymentAt = paymentAtForType(view, type);
                             const patchKey =
                               type === "takeaway"
                                 ? "salesPaymentAtTakeaway"
@@ -1190,11 +1252,15 @@ export default function SettingsPage() {
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                                   <button
                                     type="button"
-                                    disabled={updatingPrinter}
+                                    disabled={updatingPrinter || salesBranchId == null}
                                     onClick={() =>
-                                      handleSaveDeviceSales(row, {
-                                        [patchKey]: "pos",
-                                      })
+                                      handleSaveDeviceSales(
+                                        row,
+                                        {
+                                          [patchKey]: "pos",
+                                        },
+                                        { salesBranchId }
+                                      )
                                     }
                                     className={`text-start rounded-xl border-2 p-3 transition-all touch-manipulation ${
                                       paymentAt === "pos"
@@ -1224,11 +1290,15 @@ export default function SettingsPage() {
                                   </button>
                                   <button
                                     type="button"
-                                    disabled={updatingPrinter}
+                                    disabled={updatingPrinter || salesBranchId == null}
                                     onClick={() =>
-                                      handleSaveDeviceSales(row, {
-                                        [patchKey]: "cashier",
-                                      })
+                                      handleSaveDeviceSales(
+                                        row,
+                                        {
+                                          [patchKey]: "cashier",
+                                        },
+                                        { salesBranchId }
+                                      )
                                     }
                                     className={`text-start rounded-xl border-2 p-3 transition-all touch-manipulation ${
                                       paymentAt === "cashier"

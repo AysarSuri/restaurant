@@ -95,6 +95,17 @@ export interface DevicePrinter {
   virtualKeyboard?: boolean;
   /** Play a click sound after every button press on this device */
   clickSound?: boolean;
+  /** Sales options keyed by branch id. Each branch keeps its own kitchen and payment source. */
+  salesByBranch?: Record<
+    string,
+    {
+      salesPaymentAt?: DeviceSalesPaymentAt;
+      salesPaymentAtDineIn?: DeviceSalesPaymentAt;
+      salesPaymentAtTakeaway?: DeviceSalesPaymentAt;
+      salesPaymentAtDelivery?: DeviceSalesPaymentAt;
+      salesSendToKitchen?: boolean;
+    }
+  >;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -134,6 +145,8 @@ export interface UpdateDevicePrinterBody {
   virtualNumericKeypad?: boolean;
   virtualKeyboard?: boolean;
   clickSound?: boolean;
+  /** Branch whose sales options this save writes. Other branches stay unchanged. */
+  salesBranchId?: number | null;
 }
 
 export const getGetSettingsUrl = () => `/api/settings`;

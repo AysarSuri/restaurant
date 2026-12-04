@@ -811,7 +811,7 @@ const ar: Messages = {
   "settings.posSaveHint": "اختر: إلى شاشة المطبخ، أو حفظ تلقائي فقط — بعد الحفظ من شاشة البيع أو طلب الطاولة.",
   "settings.deviceSalesTitle": "خيارات البيع لكل جهاز",
   "settings.deviceSalesHint":
-    "كل جهاز حسب فرعه: المطبخ خيار مستقل، وواصل المبلغ يُحدَّد لكل نوع طلب (طاولة / سفري / توصيل) من نقطة البيع أو من شاشة الكاشير.",
+    "هذه الخيارات تتبع الفرع المختار في الأعلى. كل فرع يحتفظ بمطبخه وبطريقة واصل المبلغ (طاولة / سفري / توصيل) لوحده.",
   "settings.kitchenIndependent": "شاشة المطبخ (مستقل)",
   "settings.kitchenOnIndependent": "مفعّل — الطلب يذهب للمطبخ عند الحفظ",
   "settings.kitchenOffIndependent": "معطّل — لا يُرسل للمطبخ تلقائياً",
@@ -2055,7 +2055,7 @@ const en: Messages = {
   "settings.posSaveHint": "Choose kitchen screen or save only — after save on the sales screen or table order.",
   "settings.deviceSalesTitle": "Sales options per device",
   "settings.deviceSalesHint":
-    "Each device by branch: kitchen is independent; received amount is set per order type (table / takeaway / delivery) from POS or cashier.",
+    "These options follow the branch selected at the top. Each branch keeps its own kitchen and received-amount source (table / takeaway / delivery).",
   "settings.kitchenIndependent": "Kitchen screen (independent)",
   "settings.kitchenOnIndependent": "On — order goes to kitchen on save",
   "settings.kitchenOffIndependent": "Off — not sent to kitchen automatically",
@@ -3261,7 +3261,7 @@ const ku: Messages = {
   "settings.deleteDeviceFailed": "ژێبرنا ئامیری نەشیا",
   "settings.posSaveHint": "هەلبژێرە: بۆ شاشا مەتبەخێ، یان تەنێ تۆمارکرنا خۆکار — پشتی تۆمارکرنێ ژ شاشا فرۆتنێ یان داوا مێزێ.",
   "settings.deviceSalesTitle": "هەلبژاردێن فرۆتنێ بۆ هەر ئامیرەکی",
-  "settings.deviceSalesHint": "هەر ئامیرەک ل گۆر لقا خۆ: مەتبەخ هەلبژاردەکا سەربەخۆیە، و گەهشتییا بڕی بۆ هەر جورەکێ داوا (مێز / سەفەری / گەهاندن) ژ خالا فرۆتنێ یان ژ شاشا کاشێری دهێتە دیارکرن.",
+  "settings.deviceSalesHint": "ئەڤ هەلبژاردە ل دویڤ لقا هەلبژارتی ل سەری دچن. هەر لقەک مەتبەخ و ژێدەرێ گەهشتییا بڕی (مێز / سەفەری / گەهاندن) بۆ خۆ دپارێزیت.",
   "settings.kitchenIndependent": "شاشا مەتبەخێ (سەربەخۆ)",
   "settings.kitchenOnIndependent": "چالاکە — داوا دەمێ تۆمارکرنێ دچیتە مەتبەخێ",
   "settings.kitchenOffIndependent": "نەچالاکە — ب خۆ نایێتە شاندن بۆ مەتبەخێ",

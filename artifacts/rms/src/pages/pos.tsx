@@ -48,6 +48,7 @@ import {
   DEVICE_PRINTERS_REQUEST,
   resolveDevicePrinter,
   resolveSalesPaymentPlace,
+  resolveSalesSendToKitchen,
 } from "@/lib/device-printer-query";
 import { useDeviceVirtualKeyboard } from "@/hooks/use-device-virtual-keyboard";
 import { useDeviceVirtualNumericKeypad } from "@/hooks/use-device-virtual-numeric-keypad";
@@ -259,10 +260,15 @@ export default function POS() {
   const textKeyboardEnabled = useDeviceVirtualKeyboard(true);
   const keyboardDefaultLang = useKeyboardDefaultLang();
 
-  const salesSendToKitchen =
-    devicePrinter != null
-      ? devicePrinter.salesSendToKitchen !== false
-      : appSettings?.posSaveTarget !== "none";
+  const salesSendToKitchen = useMemo(() => {
+    const branchKitchen = resolveSalesSendToKitchen(
+      devicePrinters,
+      deviceKey,
+      selectedBranchId
+    );
+    if (branchKitchen != null) return branchKitchen;
+    return appSettings?.posSaveTarget !== "none";
+  }, [devicePrinters, deviceKey, selectedBranchId, appSettings?.posSaveTarget]);
 
   /** POS seats: only the selected branch (same number OK on other branches) */
   const branchTables = useMemo(() => {
