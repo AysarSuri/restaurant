@@ -10,9 +10,12 @@ import {
   appSettingsTable,
   devicePrintersTable,
 } from "@workspace/db/schema";
-import { eq, desc, and, gte, lt, sql, inArray } from "drizzle-orm";
+import { eq, desc, and, gte, lt, sql, inArray, ne, isNull } from "drizzle-orm";
 import { parseBranchScope, branchEq, resolveWriteBranchId } from "../lib/branch-scope";
-import { ensureSalesDeviceColumns } from "../lib/ensure-sales-columns";
+import {
+  ensureSalesDeviceColumns,
+  listDeviceBranchSales,
+} from "../lib/ensure-sales-columns";
 import { ensureVaultColumns } from "../lib/ensure-vault-columns";
 import {
   getOpenShiftForBranch,
@@ -70,29 +73,41 @@ async function resolveDeviceSalesRouting(
 ) {
   const type = normalizeOrderType(orderType);
   const key = String(deviceKey ?? "").trim();
-  const paymentCols = {
-    branchId: devicePrintersTable.branchId,
-    deviceKey: devicePrintersTable.deviceKey,
-    salesPaymentAt: devicePrintersTable.salesPaymentAt,
-    salesPaymentAtDineIn: devicePrintersTable.salesPaymentAtDineIn,
-    salesPaymentAtTakeaway: devicePrintersTable.salesPaymentAtTakeaway,
-    salesPaymentAtDelivery: devicePrintersTable.salesPaymentAtDelivery,
-    salesSendToKitchen: devicePrintersTable.salesSendToKitchen,
-  };
-  const rows = await db.select(paymentCols).from(devicePrintersTable);
   const bid =
     branchId != null && Number.isFinite(Number(branchId)) ? Number(branchId) : null;
-  const onBranch = (row: { branchId: number | null }) =>
-    bid == null || row.branchId == null || Number(row.branchId) === bid;
-  const own = key ? rows.find((row) => row.deviceKey === key) : undefined;
-  const here = rows.filter(onBranch);
-  const device = own ?? (here.length === 1 ? here[0] : undefined) ?? (rows.length === 1 ? rows[0] : undefined);
+  const salesRows = bid == null ? [] : await listDeviceBranchSales();
+  const here = salesRows.filter((row) => Number(row.branchId) === bid);
+  const own = key ? here.find((row) => row.deviceKey === key) : undefined;
+  const device = own ?? (here.length === 1 ? here[0] : undefined);
 
   if (device) {
     return {
       paymentAt: paymentAtFromDevice(device, type),
       sendToKitchen: device.salesSendToKitchen !== false,
     };
+  }
+
+  if (bid != null) {
+    const paymentCols = {
+      branchId: devicePrintersTable.branchId,
+      deviceKey: devicePrintersTable.deviceKey,
+      salesPaymentAt: devicePrintersTable.salesPaymentAt,
+      salesPaymentAtDineIn: devicePrintersTable.salesPaymentAtDineIn,
+      salesPaymentAtTakeaway: devicePrintersTable.salesPaymentAtTakeaway,
+      salesPaymentAtDelivery: devicePrintersTable.salesPaymentAtDelivery,
+      salesSendToKitchen: devicePrintersTable.salesSendToKitchen,
+    };
+    const printers = await db.select(paymentCols).from(devicePrintersTable);
+    const onThisBranch = printers.filter((row) => Number(row.branchId) === bid);
+    const legacy =
+      (key ? onThisBranch.find((row) => row.deviceKey === key) : undefined) ??
+      (onThisBranch.length === 1 ? onThisBranch[0] : undefined);
+    if (legacy) {
+      return {
+        paymentAt: paymentAtFromDevice(legacy, type),
+        sendToKitchen: legacy.salesSendToKitchen !== false,
+      };
+    }
   }
 
   const [settings] = await db.select().from(appSettingsTable).limit(1);
@@ -386,6 +401,32 @@ router.post("/", async (req, res) => {
       message: "عيّن فرعاً لهذه الطاولة/الغرفة/الشخص أولاً",
     });
     return;
+  }
+
+  /** A new dine-in invoice cannot reuse a seat that still has غير واصل. Edit that invoice instead. */
+  if (type === "dine_in" && tableId != null && Number.isFinite(Number(tableId))) {
+    const [unpaidOnSeat] = await db
+      .select({ id: ordersTable.id })
+      .from(ordersTable)
+      .where(
+        and(
+          eq(ordersTable.tableId, Number(tableId)),
+          eq(ordersTable.type, "dine_in"),
+          ne(ordersTable.status, "cancelled"),
+          ne(ordersTable.status, "paid"),
+          isNull(ordersTable.paymentMethod)
+        )
+      )
+      .limit(1);
+    if (unpaidOnSeat) {
+      const unpaidSeatMessage =
+        "هذه الطاولة أو الغرفة أو الشخص لديه فاتورة غير واصل. عدّلها من تعديل القوائم.";
+      res.status(409).json({
+        error: unpaidSeatMessage,
+        message: unpaidSeatMessage,
+      });
+      return;
+    }
   }
 
   /** Cannot create any sales list without an open shift for this branch */

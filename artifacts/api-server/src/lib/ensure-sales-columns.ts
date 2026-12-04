@@ -3,7 +3,7 @@ import { db } from "@workspace/db";
 import { logger } from "./logger";
 
 /** Bump when new ALTER COLUMN blocks are added so they run after hot reload / redeploy. */
-const ENSURE_VERSION = 7;
+const ENSURE_VERSION = 8;
 let ensuredVersion = 0;
 let ensurePromise: Promise<void> | null = null;
 
@@ -169,6 +169,45 @@ export async function ensureSalesDeviceColumns() {
             )
             AND (paid_shift_id IS NULL OR paid_at IS NULL)
         `);
+        // Sales options (kitchen + payment source) are stored per device and branch.
+        await db.execute(sql`
+          CREATE TABLE IF NOT EXISTS device_branch_sales (
+            id serial PRIMARY KEY,
+            device_key text NOT NULL,
+            branch_id integer NOT NULL,
+            sales_payment_at text NOT NULL DEFAULT 'pos',
+            sales_payment_at_dine_in text NOT NULL DEFAULT 'pos',
+            sales_payment_at_takeaway text NOT NULL DEFAULT 'pos',
+            sales_payment_at_delivery text NOT NULL DEFAULT 'pos',
+            sales_send_to_kitchen boolean NOT NULL DEFAULT true,
+            updated_at timestamp NOT NULL DEFAULT now(),
+            UNIQUE (device_key, branch_id)
+          )
+        `);
+        await db.execute(sql`
+          INSERT INTO device_branch_sales (
+            device_key,
+            branch_id,
+            sales_payment_at,
+            sales_payment_at_dine_in,
+            sales_payment_at_takeaway,
+            sales_payment_at_delivery,
+            sales_send_to_kitchen,
+            updated_at
+          )
+          SELECT
+            device_key,
+            branch_id,
+            COALESCE(sales_payment_at, 'pos'),
+            COALESCE(sales_payment_at_dine_in, sales_payment_at, 'pos'),
+            COALESCE(sales_payment_at_takeaway, sales_payment_at, 'pos'),
+            COALESCE(sales_payment_at_delivery, sales_payment_at, 'pos'),
+            COALESCE(sales_send_to_kitchen, true),
+            NOW()
+          FROM device_printers
+          WHERE branch_id IS NOT NULL
+          ON CONFLICT (device_key, branch_id) DO NOTHING
+        `);
       } catch (err) {
         ensurePromise = null;
         ensuredVersion = 0;
@@ -177,4 +216,92 @@ export async function ensureSalesDeviceColumns() {
       }
     })();
   return ensurePromise;
+}
+
+export type DeviceBranchSalesRow = {
+  deviceKey: string;
+  branchId: number;
+  salesPaymentAt: "pos" | "cashier";
+  salesPaymentAtDineIn: "pos" | "cashier";
+  salesPaymentAtTakeaway: "pos" | "cashier";
+  salesPaymentAtDelivery: "pos" | "cashier";
+  salesSendToKitchen: boolean;
+};
+
+function asSalesPlace(value: unknown): "pos" | "cashier" {
+  return String(value ?? "").trim().toLowerCase() === "cashier" ? "cashier" : "pos";
+}
+
+function rowsOf<T>(result: unknown): T[] {
+  const wrapped = (result as { rows?: T[] }).rows;
+  if (Array.isArray(wrapped)) return wrapped;
+  return Array.isArray(result) ? (result as T[]) : [];
+}
+
+export async function listDeviceBranchSales(): Promise<DeviceBranchSalesRow[]> {
+  await ensureSalesDeviceColumns();
+  const result = await db.execute(sql`
+    SELECT
+      device_key AS "deviceKey",
+      branch_id AS "branchId",
+      sales_payment_at AS "salesPaymentAt",
+      sales_payment_at_dine_in AS "salesPaymentAtDineIn",
+      sales_payment_at_takeaway AS "salesPaymentAtTakeaway",
+      sales_payment_at_delivery AS "salesPaymentAtDelivery",
+      sales_send_to_kitchen AS "salesSendToKitchen"
+    FROM device_branch_sales
+  `);
+  return rowsOf<{
+    deviceKey: string;
+    branchId: number;
+    salesPaymentAt: string;
+    salesPaymentAtDineIn: string;
+    salesPaymentAtTakeaway: string;
+    salesPaymentAtDelivery: string;
+    salesSendToKitchen: boolean | null;
+  }>(result).map((row) => ({
+    deviceKey: String(row.deviceKey ?? ""),
+    branchId: Number(row.branchId),
+    salesPaymentAt: asSalesPlace(row.salesPaymentAt),
+    salesPaymentAtDineIn: asSalesPlace(row.salesPaymentAtDineIn ?? row.salesPaymentAt),
+    salesPaymentAtTakeaway: asSalesPlace(row.salesPaymentAtTakeaway ?? row.salesPaymentAt),
+    salesPaymentAtDelivery: asSalesPlace(row.salesPaymentAtDelivery ?? row.salesPaymentAt),
+    salesSendToKitchen: row.salesSendToKitchen !== false,
+  }));
+}
+
+export async function upsertDeviceBranchSales(input: DeviceBranchSalesRow) {
+  await ensureSalesDeviceColumns();
+  const deviceKey = String(input.deviceKey ?? "").trim();
+  const branchId = Number(input.branchId);
+  if (!deviceKey || !Number.isFinite(branchId)) return;
+  await db.execute(sql`
+    INSERT INTO device_branch_sales (
+      device_key,
+      branch_id,
+      sales_payment_at,
+      sales_payment_at_dine_in,
+      sales_payment_at_takeaway,
+      sales_payment_at_delivery,
+      sales_send_to_kitchen,
+      updated_at
+    )
+    VALUES (
+      ${deviceKey},
+      ${branchId},
+      ${input.salesPaymentAt},
+      ${input.salesPaymentAtDineIn},
+      ${input.salesPaymentAtTakeaway},
+      ${input.salesPaymentAtDelivery},
+      ${input.salesSendToKitchen},
+      NOW()
+    )
+    ON CONFLICT (device_key, branch_id) DO UPDATE SET
+      sales_payment_at = EXCLUDED.sales_payment_at,
+      sales_payment_at_dine_in = EXCLUDED.sales_payment_at_dine_in,
+      sales_payment_at_takeaway = EXCLUDED.sales_payment_at_takeaway,
+      sales_payment_at_delivery = EXCLUDED.sales_payment_at_delivery,
+      sales_send_to_kitchen = EXCLUDED.sales_send_to_kitchen,
+      updated_at = NOW()
+  `);
 }

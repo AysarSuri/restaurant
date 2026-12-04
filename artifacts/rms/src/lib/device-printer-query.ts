@@ -66,10 +66,56 @@ export function paymentPlaceForOrderType(
   return String(byType).trim().toLowerCase() === "cashier" ? "cashier" : "pos";
 }
 
+export type BranchSalesOptions = {
+  salesPaymentAt: SalesPaymentPlace;
+  salesPaymentAtDineIn: SalesPaymentPlace;
+  salesPaymentAtTakeaway: SalesPaymentPlace;
+  salesPaymentAtDelivery: SalesPaymentPlace;
+  salesSendToKitchen: boolean;
+};
+
+function salesPlace(value: unknown): SalesPaymentPlace {
+  return String(value ?? "").trim().toLowerCase() === "cashier" ? "cashier" : "pos";
+}
+
+/** Sales options saved for this device on this branch only. */
+export function salesOptionsForBranch(
+  row: DevicePrinter | null | undefined,
+  branchId: number | "all" | null | undefined
+): BranchSalesOptions | null {
+  if (!row) return null;
+  const bid =
+    branchId == null || branchId === "all" || !Number.isFinite(Number(branchId))
+      ? null
+      : Number(branchId);
+  if (bid == null) return null;
+  const hit = row.salesByBranch?.[String(bid)];
+  if (hit) {
+    const legacy = salesPlace(hit.salesPaymentAt);
+    return {
+      salesPaymentAt: salesPlace(hit.salesPaymentAtDineIn ?? legacy),
+      salesPaymentAtDineIn: salesPlace(hit.salesPaymentAtDineIn ?? legacy),
+      salesPaymentAtTakeaway: salesPlace(hit.salesPaymentAtTakeaway ?? legacy),
+      salesPaymentAtDelivery: salesPlace(hit.salesPaymentAtDelivery ?? legacy),
+      salesSendToKitchen: hit.salesSendToKitchen !== false,
+    };
+  }
+  if (Number(row.branchId) === bid) {
+    const legacy = salesPlace(row.salesPaymentAt);
+    return {
+      salesPaymentAt: salesPlace(row.salesPaymentAtDineIn ?? legacy),
+      salesPaymentAtDineIn: salesPlace(row.salesPaymentAtDineIn ?? legacy),
+      salesPaymentAtTakeaway: salesPlace(row.salesPaymentAtTakeaway ?? legacy),
+      salesPaymentAtDelivery: salesPlace(row.salesPaymentAtDelivery ?? legacy),
+      salesSendToKitchen: row.salesSendToKitchen !== false,
+    };
+  }
+  return null;
+}
+
 /**
- * Payment place for the active sale.
- * Uses this browser's device on any branch. If this branch has no row,
- * the only saved device still applies (دهوك follows a setting stored on زاخو).
+ * Payment place for the active sale on the selected branch.
+ * A setting saved for one branch is never applied to another branch.
  */
 export function resolveSalesPaymentPlace(
   printers: DevicePrinter[] | null | undefined,
@@ -82,21 +128,44 @@ export function resolveSalesPaymentPlace(
     branchId == null || branchId === "all" || !Number.isFinite(Number(branchId))
       ? null
       : Number(branchId);
-  const onBranch = (row: DevicePrinter) =>
-    bid == null || row.branchId == null || Number(row.branchId) === bid;
+  if (bid == null) return "pos";
 
-  const own = list.filter((row) => row.deviceKey === deviceKey && row.isActive !== false);
-  const ownRow = own.find(onBranch) ?? own[0];
-  if (ownRow) return paymentPlaceForOrderType(ownRow, orderType);
+  const own = list.find((row) => row.deviceKey === deviceKey && row.isActive !== false);
+  const ownOptions = salesOptionsForBranch(own, bid);
+  if (ownOptions) return paymentPlaceForOrderType(ownOptions, orderType);
 
-  const here = list.filter((row) => row.isActive !== false && onBranch(row));
-  if (here.length === 1) return paymentPlaceForOrderType(here[0], orderType);
-
-  // Selling on a branch that has no device row yet (دهوك while the only
-  // saved «طاولة → كاشير» row belongs to زاخو) still follows that setting.
-  const active = list.filter((row) => row.isActive !== false);
-  if (active.length === 1) return paymentPlaceForOrderType(active[0], orderType);
+  const here = list.filter(
+    (row) => row.isActive !== false && salesOptionsForBranch(row, bid) != null
+  );
+  if (here.length === 1) {
+    const only = salesOptionsForBranch(here[0], bid);
+    if (only) return paymentPlaceForOrderType(only, orderType);
+  }
   return "pos";
+}
+
+/** Kitchen flag for the selected branch. Null when this branch has no saved sales row. */
+export function resolveSalesSendToKitchen(
+  printers: DevicePrinter[] | null | undefined,
+  deviceKey: string,
+  branchId: number | "all" | null | undefined
+): boolean | null {
+  const list = Array.isArray(printers) ? printers : [];
+  const bid =
+    branchId == null || branchId === "all" || !Number.isFinite(Number(branchId))
+      ? null
+      : Number(branchId);
+  if (bid == null) return null;
+  const own = list.find((row) => row.deviceKey === deviceKey && row.isActive !== false);
+  const ownOptions = salesOptionsForBranch(own, bid);
+  if (ownOptions) return ownOptions.salesSendToKitchen;
+  const here = list.filter(
+    (row) => row.isActive !== false && salesOptionsForBranch(row, bid) != null
+  );
+  if (here.length === 1) {
+    return salesOptionsForBranch(here[0], bid)?.salesSendToKitchen ?? null;
+  }
+  return null;
 }
 
 /** A4 printer name from Settings → Printers for this device (A4 reports only). */

@@ -3,7 +3,12 @@ import { db } from "@workspace/db";
 import { appSettingsTable, devicePrintersTable, branchesTable } from "@workspace/db/schema";
 import { eq, desc, inArray, sql } from "drizzle-orm";
 import { parseBranchScope, resolveWriteBranchId } from "../lib/branch-scope";
-import { ensureSalesDeviceColumns } from "../lib/ensure-sales-columns";
+import {
+  ensureSalesDeviceColumns,
+  listDeviceBranchSales,
+  upsertDeviceBranchSales,
+  type DeviceBranchSalesRow,
+} from "../lib/ensure-sales-columns";
 
 /** Keep a single printer row per deviceKey (delete older duplicates). */
 async function keepSinglePrinterForDevice(deviceKey: string, keepId?: number) {
@@ -306,7 +311,21 @@ function withSalesDefaults<T extends Record<string, unknown>>(row: T) {
     virtualKeyboard: Boolean(row.virtualKeyboard),
     a4PrinterName: String((row as { a4PrinterName?: string | null }).a4PrinterName ?? ""),
     clickSound: Boolean((row as { clickSound?: boolean | null }).clickSound),
+    salesByBranch:
+      (row as { salesByBranch?: Record<string, DeviceBranchSalesRow> }).salesByBranch ?? {},
   };
+}
+
+function salesByDevice(
+  rows: DeviceBranchSalesRow[]
+): Map<string, Record<string, DeviceBranchSalesRow>> {
+  const map = new Map<string, Record<string, DeviceBranchSalesRow>>();
+  for (const row of rows) {
+    const bucket = map.get(row.deviceKey) ?? {};
+    bucket[String(row.branchId)] = row;
+    map.set(row.deviceKey, bucket);
+  }
+  return map;
 }
 
 function pickPaymentFields(
@@ -401,7 +420,15 @@ router.get("/printers", async (_req, res) => {
     await db.delete(devicePrintersTable).where(inArray(devicePrintersTable.id, orphanIds));
   }
 
-  res.json(deduped.map((row) => withSalesDefaults(row)));
+  const salesByKey = salesByDevice(await listDeviceBranchSales());
+  res.json(
+    deduped.map((row) =>
+      withSalesDefaults({
+        ...row,
+        salesByBranch: salesByKey.get(row.deviceKey) ?? {},
+      })
+    )
+  );
 });
 
 router.post("/printers", async (req, res) => {
@@ -587,6 +614,7 @@ router.put("/printers/:id", async (req, res) => {
     virtualNumericKeypad,
     virtualKeyboard,
     clickSound,
+    salesBranchId,
   } = body;
 
   const [existing] = await db
@@ -606,6 +634,21 @@ router.put("/printers/:id", async (req, res) => {
   }
 
   const paymentFields = pickPaymentFields(body, existing);
+  const requestedSalesBranch = Number(salesBranchId);
+  const salesBranch =
+    Number.isFinite(requestedSalesBranch) && requestedSalesBranch > 0
+      ? requestedSalesBranch
+      : existing.branchId != null
+        ? Number(existing.branchId)
+        : null;
+  const writeHomeSales =
+    salesBranch == null ||
+    existing.branchId == null ||
+    Number(existing.branchId) === salesBranch;
+  const nextKitchen =
+    salesSendToKitchen != null
+      ? Boolean(salesSendToKitchen)
+      : existing.salesSendToKitchen !== false;
   const nextFullscreen =
     formsFullscreen != null
       ? Boolean(formsFullscreen)
@@ -639,11 +682,15 @@ router.put("/printers/:id", async (req, res) => {
       paperSize: "80x80",
       note: note != null ? String(note).trim() || null : existing.note,
       isActive: isActive ?? existing.isActive,
-      ...paymentFields,
-      salesSendToKitchen:
-        salesSendToKitchen != null
-          ? Boolean(salesSendToKitchen)
-          : existing.salesSendToKitchen !== false,
+      ...(writeHomeSales
+        ? { ...paymentFields, salesSendToKitchen: nextKitchen }
+        : {
+            salesPaymentAt: existing.salesPaymentAt,
+            salesPaymentAtDineIn: existing.salesPaymentAtDineIn,
+            salesPaymentAtTakeaway: existing.salesPaymentAtTakeaway,
+            salesPaymentAtDelivery: existing.salesPaymentAtDelivery,
+            salesSendToKitchen: existing.salesSendToKitchen,
+          }),
       formsFullscreen: nextFullscreen,
       virtualNumericKeypad: nextNumericKeypad,
       virtualKeyboard: nextVirtualKeyboard,
@@ -665,6 +712,18 @@ router.put("/printers/:id", async (req, res) => {
     WHERE id = ${id}
   `);
 
+  if (salesBranch != null) {
+    await upsertDeviceBranchSales({
+      deviceKey: existing.deviceKey,
+      branchId: salesBranch,
+      salesPaymentAt: paymentFields.salesPaymentAt === "cashier" ? "cashier" : "pos",
+      salesPaymentAtDineIn: paymentFields.salesPaymentAtDineIn,
+      salesPaymentAtTakeaway: paymentFields.salesPaymentAtTakeaway,
+      salesPaymentAtDelivery: paymentFields.salesPaymentAtDelivery,
+      salesSendToKitchen: nextKitchen,
+    });
+  }
+
   let branchName: string | null = null;
   if (updated.branchId) {
     const [b] = await db
@@ -674,6 +733,7 @@ router.put("/printers/:id", async (req, res) => {
     branchName = b?.name ?? null;
   }
 
+  const salesByKey = salesByDevice(await listDeviceBranchSales());
   res.json(
     withSalesDefaults({
       ...updated,
@@ -682,6 +742,7 @@ router.put("/printers/:id", async (req, res) => {
       virtualKeyboard: nextVirtualKeyboard,
       clickSound: nextClickSound,
       branchName,
+      salesByBranch: salesByKey.get(existing.deviceKey) ?? {},
     })
   );
 });
