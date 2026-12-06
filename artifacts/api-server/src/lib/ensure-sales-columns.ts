@@ -3,7 +3,7 @@ import { db } from "@workspace/db";
 import { logger } from "./logger";
 
 /** Bump when new ALTER COLUMN blocks are added so they run after hot reload / redeploy. */
-const ENSURE_VERSION = 8;
+const ENSURE_VERSION = 9;
 let ensuredVersion = 0;
 let ensurePromise: Promise<void> | null = null;
 
@@ -94,6 +94,10 @@ export async function ensureSalesDeviceColumns() {
         await db.execute(sql`
           ALTER TABLE app_settings
           ADD COLUMN IF NOT EXISTS delivery_require_address boolean NOT NULL DEFAULT true
+        `);
+        await db.execute(sql`
+          ALTER TABLE app_settings
+          ADD COLUMN IF NOT EXISTS receipt_footer text NOT NULL DEFAULT 'شكراً لزيارتكم · نتمنى لكم وجبة شهية'
         `);
         await db.execute(sql`
           ALTER TABLE orders

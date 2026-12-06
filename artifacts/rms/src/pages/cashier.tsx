@@ -1063,6 +1063,8 @@ export default function Cashier() {
       mobile2: branch?.mobile2 || null,
       address: branch?.address || null,
       logoUrl: branch?.logoUrl?.trim() || appSettings?.logoUrl?.trim() || null,
+      restaurantLogoUrl: appSettings?.logoUrl?.trim() || null,
+      branchLogoUrl: branch?.logoUrl?.trim() || null,
       invoiceNumber: order.orderNumber,
       dateLabel: created.toLocaleDateString("en-GB", {
         year: "numeric",
@@ -1101,6 +1103,7 @@ export default function Cashier() {
       change: change && change > 0 ? change : undefined,
       formatMoney: formatMoneyAmount,
       printerName: devicePrinter?.printerName?.trim() || null,
+      footerText: appSettings?.receiptFooter,
     });
   };
 

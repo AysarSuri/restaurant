@@ -40,6 +40,8 @@ export interface AppSettings {
   deliveryRequirePhone?: boolean;
   /** Require address on delivery orders */
   deliveryRequireAddress?: boolean;
+  /** Closing line printed at the end of the sales thermal receipt */
+  receiptFooter?: string;
   /** Cash vault opening balance (بدون بطاقة) */
   cashOpeningBalance?: number;
   updatedAt?: string;
@@ -60,6 +62,8 @@ export interface UpdateAppSettingsBody {
   deliveryRequireDriver?: boolean;
   deliveryRequirePhone?: boolean;
   deliveryRequireAddress?: boolean;
+  /** Closing line printed at the end of the sales thermal receipt */
+  receiptFooter?: string;
   cashOpeningBalance?: number;
 }
 
