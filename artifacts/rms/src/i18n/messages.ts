@@ -262,6 +262,15 @@ const ar: Messages = {
   "settings.savedDeliveryFee": "تم حفظ مبلغ التوصيل",
   "settings.saveDeliveryFeeFailed": "تعذر حفظ مبلغ التوصيل",
   "settings.deliveryFeeInvalid": "أدخل مبلغ توصيل صالحاً (صفر أو أكبر)",
+  "settings.receiptFooterTitle": "نص نهاية الفاتورة الحرارية",
+  "settings.receiptFooterHint":
+    "يظهر في نهاية فاتورة نقطة البيع وشاشة الكاشير بدل عبارة «شكراً لزيارتكم · نتمنى لكم وجبة شهية».",
+  "settings.receiptFooterLabel": "النص",
+  "settings.receiptFooterPlaceholder": "شكراً لزيارتكم · نتمنى لكم وجبة شهية",
+  "settings.saveReceiptFooter": "حفظ النص",
+  "settings.savedReceiptFooter": "تم حفظ نص نهاية الفاتورة",
+  "settings.saveReceiptFooterFailed": "تعذر حفظ نص نهاية الفاتورة",
+  "settings.receiptFooterTooLong": "النص طويل جداً (الحد 400 حرف)",
   "pos.deliveryFee": "التوصيل",
   "pos.selectDriver": "اختر السائق",
   "pos.needDriver": "اختر اسم السائق أولاً",
@@ -774,6 +783,8 @@ const ar: Messages = {
   "pos.openOnKitchen": "في المطبخ",
   "pos.seatHasUnpaid":
     "هذه الطاولة أو الغرفة أو الشخص لديه فاتورة غير واصل. عدّلها من تعديل القوائم.",
+  "pos.seatsHiddenUnpaid":
+    "الطاولات والغرف والأشخاص الذين عليهم فاتورة غير واصل لا يظهرون هنا. التعديل من زر تعديل القوائم فقط.",
   "pos.unpaidSeat": "غير واصل",
   "pos.noOpenSeats": "لا توجد قوائم مخزّنة لهذا اليوم",
   "pos.listStatus.pending": "كاشير",
@@ -1509,6 +1520,15 @@ const en: Messages = {
   "settings.savedDeliveryFee": "Delivery fee saved",
   "settings.saveDeliveryFeeFailed": "Could not save delivery fee",
   "settings.deliveryFeeInvalid": "Enter a valid delivery amount (zero or more)",
+  "settings.receiptFooterTitle": "Thermal receipt closing text",
+  "settings.receiptFooterHint":
+    "Printed at the end of the POS and cashier thermal receipt instead of “Thank you for visiting”.",
+  "settings.receiptFooterLabel": "Text",
+  "settings.receiptFooterPlaceholder": "Thank you for visiting · enjoy your meal",
+  "settings.saveReceiptFooter": "Save text",
+  "settings.savedReceiptFooter": "Receipt closing text saved",
+  "settings.saveReceiptFooterFailed": "Could not save the receipt closing text",
+  "settings.receiptFooterTooLong": "Text is too long (400 characters max)",
   "pos.deliveryFee": "Delivery",
   "pos.selectDriver": "Select driver",
   "pos.needDriver": "Select a driver first",
@@ -2022,6 +2042,8 @@ const en: Messages = {
   "pos.seatHasUnpaid":
     "This table, room, or person already has an unpaid invoice. Edit it from Edit lists.",
   "pos.unpaidSeat": "Unpaid",
+  "pos.seatsHiddenUnpaid":
+    "Tables, rooms, and people with an unpaid invoice are hidden here. Edit them only from Edit lists.",
   "pos.noOpenSeats": "No stored lists for today",
   "pos.listStatus.pending": "Cashier",
   "pos.listStatus.confirmed": "Confirmed",
@@ -2740,6 +2762,15 @@ const ku: Messages = {
   "settings.savedDeliveryFee": "بڕێ گەهاندنێ هاتە تۆمارکرن",
   "settings.saveDeliveryFeeFailed": "تۆمارکرنا بڕێ گەهاندنێ نەشیا",
   "settings.deliveryFeeInvalid": "بڕەکێ گەهاندنێ یێ دروست بنڤیسە (سفر یان پتر)",
+  "settings.receiptFooterTitle": "دەقێ دوماهیا فاتورەیا گەرم",
+  "settings.receiptFooterHint":
+    "د دوماهیا فاتورەیا خالا فرۆتنێ و شاشا کاشێرێ دەردکەڤیت ل دەما عیبارەتا «شكراً لزيارتكم».",
+  "settings.receiptFooterLabel": "دەق",
+  "settings.receiptFooterPlaceholder": "شكراً لزيارتكم · نتمنى لكم وجبة شهية",
+  "settings.saveReceiptFooter": "تۆمارکرنا دەقی",
+  "settings.savedReceiptFooter": "دەقێ دوماهیا فاتورێ هاتە تۆمارکرن",
+  "settings.saveReceiptFooterFailed": "تۆمارکرنا دەقێ دوماهیا فاتورێ نەشیا",
+  "settings.receiptFooterTooLong": "دەق گەلەک درێژە (سنۆر 400 پیت)",
   "pos.deliveryFee": "گەهاندن",
   "pos.selectDriver": "شۆفێری هەلبژێرە",
   "pos.needDriver": "پێشی ناڤێ شۆفێری هەلبژێرە",
@@ -3232,6 +3263,8 @@ const ku: Messages = {
   "pos.seatHasUnpaid":
     "ئەڤ مێز یان ژوور یان کەس فاتورەکا نەگەهشتی هەیە. ژ دەستکاریکرنا لیستا دەستکاری بکە.",
   "pos.unpaidSeat": "نەگەهشتی",
+  "pos.seatsHiddenUnpaid":
+    "مێز و ژوور و کەسێن کو فاتورەیا وان نەگەهستی یە ل ڤێرە دیار نابن. گوهۆڕین تەنێ ژ دوگمەیا گوهۆڕینا لیستان.",
   "pos.noOpenSeats": "لیستێن هەلگیرای بۆ ئەڤرۆ نینن",
   "pos.listStatus.pending": "کاشێر",
   "pos.listStatus.confirmed": "پشتڕاستکری",

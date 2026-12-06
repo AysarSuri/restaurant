@@ -79,7 +79,9 @@ import {
   Keyboard,
   Languages,
   Volume2,
+  Receipt,
 } from "lucide-react";
+import { Textarea } from "@/components/ui/textarea";
 import { LOCALES, useI18n, type Locale } from "@/i18n";
 
 type TabId =
@@ -262,6 +264,9 @@ export default function SettingsPage() {
   const [deviceBranchId, setDeviceBranchId] = useState<number | "">("");
   const [deleteTarget, setDeleteTarget] = useState<DevicePrinter | null>(null);
   const [deliveryFeeInput, setDeliveryFeeInput] = useState("0");
+  const [receiptFooterInput, setReceiptFooterInput] = useState(
+    "شكراً لزيارتكم · نتمنى لكم وجبة شهية"
+  );
 
   useEffect(() => {
     const bump = () => setPadPrefsTick((n) => n + 1);
@@ -285,6 +290,9 @@ export default function SettingsPage() {
     setCurrencyName(settings.currencyName || DEFAULT_CURRENCY.currencyName);
     setDecimalPlaces(clampDecimalPlaces(settings.decimalPlaces, DEFAULT_CURRENCY.decimalPlaces));
     setDeliveryFeeInput(String(Number(settings.deliveryFee) || 0));
+    setReceiptFooterInput(
+      settings.receiptFooter?.trim() || "شكراً لزيارتكم · نتمنى لكم وجبة شهية"
+    );
   }, [settings]);
 
   const myDevicePrinter = useMemo(
@@ -477,6 +485,33 @@ export default function SettingsPage() {
         },
         onError: (err: any) =>
           notifySaveErr(err?.data?.message || err?.message || t("settings.saveRestaurantFailed")),
+      }
+    );
+  };
+
+  const handleSaveReceiptFooter = () => {
+    clearSaveFlash();
+    setSaveMsg("");
+    setSaveErr("");
+    const text = receiptFooterInput.trim();
+    if (text.length > 400) {
+      notifySaveErr(t("settings.receiptFooterTooLong"));
+      return;
+    }
+    saveSettings(
+      { data: { receiptFooter: text } },
+      {
+        onSuccess: (res) => {
+          syncSettings(res);
+          setReceiptFooterInput(
+            res.receiptFooter?.trim() || "شكراً لزيارتكم · نتمنى لكم وجبة شهية"
+          );
+          notifySaveOk(t("settings.savedReceiptFooter"));
+        },
+        onError: (err: any) =>
+          notifySaveErr(
+            err?.data?.message || err?.message || t("settings.saveReceiptFooterFailed")
+          ),
       }
     );
   };
@@ -916,6 +951,46 @@ export default function SettingsPage() {
 
       {tab === "sales" && (
         <div className="space-y-5 max-w-4xl">
+          <Card className="p-5 sm:p-6 border border-border/60 space-y-4">
+            <div className="flex items-start gap-3">
+              <span className="w-11 h-11 rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center flex-shrink-0">
+                <Receipt className="w-5 h-5" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <h3 className="font-extrabold text-lg">{t("settings.receiptFooterTitle")}</h3>
+                <p className="text-sm text-muted-foreground mt-1">
+                  {t("settings.receiptFooterHint")}
+                </p>
+              </div>
+            </div>
+            <div className="space-y-3">
+              <label className="block text-sm font-semibold">
+                {t("settings.receiptFooterLabel")}
+              </label>
+              <Textarea
+                value={receiptFooterInput}
+                onChange={(e) => setReceiptFooterInput(e.target.value)}
+                maxLength={400}
+                rows={3}
+                placeholder={t("settings.receiptFooterPlaceholder")}
+                className="min-h-[88px] rounded-xl text-sm font-semibold leading-relaxed"
+              />
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <p className="text-xs text-muted-foreground">
+                  {receiptFooterInput.trim().length}/400
+                </p>
+                <Button
+                  className="gap-2 sm:w-auto w-full"
+                  isLoading={savingSettings}
+                  onClick={handleSaveReceiptFooter}
+                >
+                  <Save className="w-4 h-4" />
+                  {t("settings.saveReceiptFooter")}
+                </Button>
+              </div>
+            </div>
+          </Card>
+
           <Card className="p-5 sm:p-6 border border-border/60 space-y-4">
             <div className="flex items-start gap-3">
               <span className="w-11 h-11 rounded-2xl bg-sky-500/15 text-sky-600 dark:text-sky-400 flex items-center justify-center flex-shrink-0">

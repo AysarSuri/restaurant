@@ -114,8 +114,10 @@ export function salesOptionsForBranch(
 }
 
 /**
- * Payment place for the active sale on the selected branch.
- * A setting saved for one branch is never applied to another branch.
+ * Payment place for the active sale.
+ * A row saved for this branch wins. Otherwise the device's own saved
+ * طاولة / سفري / توصيل choice is used, so «من شاشة الكاشير» is not dropped
+ * when the device row's branch differs from the branch selected on POS.
  */
 export function resolveSalesPaymentPlace(
   printers: DevicePrinter[] | null | undefined,
@@ -133,6 +135,7 @@ export function resolveSalesPaymentPlace(
   const own = list.find((row) => row.deviceKey === deviceKey && row.isActive !== false);
   const ownOptions = salesOptionsForBranch(own, bid);
   if (ownOptions) return paymentPlaceForOrderType(ownOptions, orderType);
+  if (own) return paymentPlaceForOrderType(own, orderType);
 
   const here = list.filter(
     (row) => row.isActive !== false && salesOptionsForBranch(row, bid) != null
@@ -141,6 +144,8 @@ export function resolveSalesPaymentPlace(
     const only = salesOptionsForBranch(here[0], bid);
     if (only) return paymentPlaceForOrderType(only, orderType);
   }
+  const active = list.filter((row) => row.isActive !== false);
+  if (active.length === 1) return paymentPlaceForOrderType(active[0], orderType);
   return "pos";
 }
 
@@ -159,12 +164,15 @@ export function resolveSalesSendToKitchen(
   const own = list.find((row) => row.deviceKey === deviceKey && row.isActive !== false);
   const ownOptions = salesOptionsForBranch(own, bid);
   if (ownOptions) return ownOptions.salesSendToKitchen;
+  if (own) return own.salesSendToKitchen !== false;
   const here = list.filter(
     (row) => row.isActive !== false && salesOptionsForBranch(row, bid) != null
   );
   if (here.length === 1) {
     return salesOptionsForBranch(here[0], bid)?.salesSendToKitchen ?? null;
   }
+  const active = list.filter((row) => row.isActive !== false);
+  if (active.length === 1) return active[0].salesSendToKitchen !== false;
   return null;
 }
 

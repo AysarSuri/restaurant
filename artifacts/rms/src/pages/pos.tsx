@@ -457,27 +457,45 @@ export default function POS() {
   ]);
 
   /**
-   * Seats that already have a غير واصل dine-in invoice.
-   * The seat of the invoice currently open in «تعديل القوائم» stays selectable.
+   * Seats with a dine-in invoice that is not yet واصل.
+   * Matched by seat id and by type + number (table / room / person)
+   * so they stay out of the picker. Edit them only from تعديل القوائم.
    */
   const unpaidSeatIds = useMemo(() => {
-    const blocked = new Set<number>();
-    let editingSeatId: number | null = null;
-    if (editingOrderId != null) {
-      const editing = todayBranchOrders.find((order) => order.id === editingOrderId);
-      const seatId = editing?.tableId ?? selectedTableId;
-      editingSeatId = seatId != null ? Number(seatId) : null;
-    }
+    const ids = new Set<number>();
+    const keys = new Set<string>();
+    const remember = (seat: { id?: number | null; type?: string | null; number?: string | number | null } | null | undefined) => {
+      if (!seat) return;
+      if (seat.id != null && Number.isFinite(Number(seat.id))) ids.add(Number(seat.id));
+      const number = String(seat.number ?? "").trim();
+      if (!number) return;
+      const kind = seat.type === "room" || seat.type === "person" ? seat.type : "table";
+      keys.add(`${kind}:${number}`);
+    };
     for (const order of todayBranchOrders) {
-      if (order.tableId == null) continue;
       if (order.type != null && order.type !== "dine_in") continue;
       if (isPosOrderReceived(order)) continue;
-      if (editingOrderId != null && order.id === editingOrderId) continue;
-      blocked.add(Number(order.tableId));
+      const nested = order.table as RestaurantTable | undefined;
+      const linked =
+        order.tableId != null
+          ? branchTables.find((seat) => seat.id === Number(order.tableId))
+          : undefined;
+      if (order.tableId != null && Number.isFinite(Number(order.tableId))) {
+        ids.add(Number(order.tableId));
+      }
+      remember(linked);
+      remember(nested);
     }
-    if (editingSeatId != null) blocked.delete(editingSeatId);
-    return blocked;
-  }, [todayBranchOrders, editingOrderId, selectedTableId]);
+    return { ids, keys };
+  }, [todayBranchOrders, branchTables]);
+
+  const seatHasUnpaidInvoice = (seat: { id: number; type?: string | null; number?: string | number | null }) => {
+    if (unpaidSeatIds.ids.has(seat.id)) return true;
+    const number = String(seat.number ?? "").trim();
+    if (!number) return false;
+    const kind = seat.type === "room" || seat.type === "person" ? seat.type : "table";
+    return unpaidSeatIds.keys.has(`${kind}:${number}`);
+  };
 
   const openSeatStages = useMemo(() => {
     const map = new Map<number, { cashier: boolean; kitchen: boolean }>();
@@ -507,9 +525,19 @@ export default function POS() {
     return base;
   }, [branchTables]);
 
+  const freeSeatCounts = useMemo(() => {
+    const base = { table: 0, room: 0, person: 0 };
+    for (const t of branchTables) {
+      if (seatHasUnpaidInvoice(t)) continue;
+      const key = (t.type ?? "table") as SeatEntityType;
+      if (key in base) base[key] += 1;
+    }
+    return base;
+  }, [branchTables, unpaidSeatIds]);
+
   const pickerSeats = useMemo(() => {
     let list = branchTables.filter(
-      (t) => (t.type ?? "table") === pickerEntityType
+      (t) => (t.type ?? "table") === pickerEntityType && !seatHasUnpaidInvoice(t)
     );
     if (pickerEntityType === "person") {
       const q = personSearch.trim().toLowerCase();
@@ -525,7 +553,7 @@ export default function POS() {
       );
     }
     return list;
-  }, [branchTables, personSearch, pickerEntityType]);
+  }, [branchTables, personSearch, pickerEntityType, unpaidSeatIds]);
 
   const { isCompactPos, isPortrait, width } = useBreakpoint();
   const {
@@ -849,7 +877,8 @@ export default function POS() {
   const unpaidSeatBlockReason = () => {
     if (editingOrderId != null) return null;
     if (orderType !== "dine_in" || selectedTableId == null) return null;
-    if (!unpaidSeatIds.has(selectedTableId)) return null;
+    const seat = branchTables.find((t) => t.id === selectedTableId);
+    if (!seat || !seatHasUnpaidInvoice(seat)) return null;
     return t("pos.seatHasUnpaid");
   };
 
@@ -1115,6 +1144,8 @@ export default function POS() {
       mobile2: currentBranch?.mobile2 || null,
       address: currentBranch?.address,
       logoUrl: currentBranch?.logoUrl?.trim() || appSettings?.logoUrl?.trim() || null,
+      restaurantLogoUrl: appSettings?.logoUrl?.trim() || null,
+      branchLogoUrl: currentBranch?.logoUrl?.trim() || null,
       invoiceNumber,
       dateLabel: formatDate(nowStamp),
       timeLabel: formatClock(nowStamp),
@@ -1136,6 +1167,7 @@ export default function POS() {
       change: checkoutPayMethod === "cash" ? Math.max(0, checkoutReceived - total) : undefined,
       formatMoney: formatMoneyAmount,
       printerName: devicePrinter?.printerName?.trim() || null,
+      footerText: appSettings?.receiptFooter,
     };
   };
 
@@ -2444,7 +2476,7 @@ export default function POS() {
           <div className="flex p-1 rounded-xl bg-secondary/50 border border-border/50 gap-1">
             {SEAT_TABS.map(({ key, labelKey, icon: Icon }) => {
               const active = pickerEntityType === key;
-              const count = seatTypeCounts[key];
+              const count = freeSeatCounts[key];
               return (
                 <button
                   key={key}
@@ -2589,7 +2621,7 @@ export default function POS() {
                       ? t("pos.noSearchResults")
                       : seatTypeCounts.person === 0
                         ? t("pos.noPersonsForBranch")
-                        : t("common.noResults")}
+                        : t("pos.seatsHiddenUnpaid")}
                   </p>
                   {personSearch.trim() && (
                     <button
@@ -2610,7 +2642,6 @@ export default function POS() {
                   const isSelected = selectedTableId === person.id;
                   const name = String(person.number);
                   const openStage = openSeatStages.get(person.id);
-                  const blockedUnpaid = unpaidSeatIds.has(person.id);
                   return (
                     <motion.button
                       key={person.id}
@@ -2619,16 +2650,10 @@ export default function POS() {
                       initial={{ opacity: 0, y: 8 }}
                       animate={{ opacity: 1, y: 0 }}
                       transition={{ delay: Math.min(idx * 0.025, 0.3) }}
-                      onClick={() => {
-                        if (blockedUnpaid) {
-                          toast({ title: t("pos.seatHasUnpaid"), variant: "destructive" });
-                          return;
-                        }
-                        selectPerson(person);
-                      }}
+                      onClick={() => selectPerson(person)}
                       className={`w-full text-start px-4 sm:px-5 py-3.5 sm:py-4 flex items-center gap-3 sm:gap-4 transition-colors cursor-pointer ${
                         isSelected ? "bg-primary/10" : "hover:bg-primary/5"
-                      } ${isUpdatingPerson || blockedUnpaid ? "opacity-60" : ""}`}
+                      } ${isUpdatingPerson ? "opacity-60" : ""}`}
                     >
                       <div
                         className={`w-11 h-11 sm:w-12 sm:h-12 rounded-2xl flex items-center justify-center text-sm sm:text-base font-extrabold border flex-shrink-0 ${
@@ -2652,11 +2677,6 @@ export default function POS() {
                             <Users className="w-3 h-3 text-primary/80" />
                             <span className="font-display">{person.capacity}</span>
                           </span>
-                          {blockedUnpaid && (
-                            <span className="rounded-full bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30 px-2 py-0.5 text-[10px] font-extrabold">
-                              {t("pos.unpaidSeat")}
-                            </span>
-                          )}
                           {openStage?.cashier && (
                             <span className="rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 px-2 py-0.5 text-[10px] font-extrabold">
                               {t("pos.openOnCashier")}
@@ -2693,9 +2713,13 @@ export default function POS() {
                 <Armchair className="w-12 h-12 mx-auto mb-3 opacity-50" />
               )}
               <p className="font-bold">
-                {pickerEntityType === "room"
-                  ? t("pos.noRoomsForBranch")
-                  : t("pos.noTablesForBranch")}
+                {(pickerEntityType === "room"
+                  ? seatTypeCounts.room
+                  : seatTypeCounts.table) === 0
+                  ? pickerEntityType === "room"
+                    ? t("pos.noRoomsForBranch")
+                    : t("pos.noTablesForBranch")
+                  : t("pos.seatsHiddenUnpaid")}
               </p>
             </div>
           ) : (
@@ -2703,29 +2727,23 @@ export default function POS() {
               {pickerSeats.map((table, idx) => {
                 const meta = TABLE_STATUS_META[table.status] ?? TABLE_STATUS_META.available;
                 const openStage = openSeatStages.get(table.id);
-                const blockedUnpaid = unpaidSeatIds.has(table.id);
                 const canPick =
-                  !blockedUnpaid &&
-                  (table.status === "available" ||
-                    table.status === "occupied" ||
-                    Boolean(openStage));
+                  table.status === "available" ||
+                  table.status === "occupied" ||
+                  Boolean(openStage);
                 const isSelected = selectedTableId === table.id;
                 const isRoom = pickerEntityType === "room";
                 return (
                   <motion.button
                     key={table.id}
                     type="button"
-                    disabled={!canPick && !blockedUnpaid}
+                    disabled={!canPick}
                     initial={{ opacity: 0, y: 12 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ delay: Math.min(idx * 0.03, 0.35) }}
                     whileHover={canPick ? { y: -4 } : undefined}
                     whileTap={canPick ? { scale: 0.97 } : undefined}
                     onClick={() => {
-                      if (blockedUnpaid) {
-                        toast({ title: t("pos.seatHasUnpaid"), variant: "destructive" });
-                        return;
-                      }
                       if (!canPick) return;
                       setSelectedTableId(table.id);
                       closeSeatPicker();
@@ -2748,11 +2766,6 @@ export default function POS() {
                           <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
                           {t(seatStatusLabelKey(table.status))}
                         </div>
-                        {blockedUnpaid && (
-                          <span className="rounded-full bg-rose-500/90 px-2 py-0.5 text-[9px] font-extrabold text-white shadow-sm">
-                            {t("pos.unpaidSeat")}
-                          </span>
-                        )}
                         {openStage && (
                           <div className="flex flex-wrap items-center justify-center gap-1">
                             {openStage.cashier && (

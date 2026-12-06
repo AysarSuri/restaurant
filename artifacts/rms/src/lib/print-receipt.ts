@@ -21,6 +21,10 @@ export type ThermalReceiptData = {
   mobile2?: string | null;
   address?: string | null;
   logoUrl?: string | null;
+  /** Restaurant / cafeteria logo. Printed beside the restaurant name. */
+  restaurantLogoUrl?: string | null;
+  /** Branch logo. Printed beside the branch name, same size as the restaurant logo. */
+  branchLogoUrl?: string | null;
   invoiceNumber: string;
   dateLabel: string;
   timeLabel: string;
@@ -38,7 +42,11 @@ export type ThermalReceiptData = {
   change?: number;
   formatMoney: (n: number) => string;
   printerName?: string | null;
+  /** Closing line. Empty or omitted keeps the default thank-you line. */
+  footerText?: string | null;
 };
+
+export const DEFAULT_RECEIPT_FOOTER = "شكراً لزيارتكم · نتمنى لكم وجبة شهية";
 
 function esc(value: string) {
   return value
@@ -344,6 +352,8 @@ function thermalBaseStyles() {
       border-top: 1.5px dashed #000;
       font-size: 11px;
       font-weight: 700;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
     }
     .order-no {
       text-align: center;
@@ -506,6 +516,10 @@ function thermalIdentityHtml(opts: {
   mobile1?: string | null;
   mobile2?: string | null;
   logoUrl?: string | null;
+  restaurantLogoUrl?: string | null;
+  branchLogoUrl?: string | null;
+  /** Sales receipt: logo + restaurant name and branch name + logo on one line. */
+  inlineBrand?: boolean;
   kicker?: string | null;
   seatVisual?: ThermalSeatVisual | null;
 }) {
@@ -523,8 +537,45 @@ function thermalIdentityHtml(opts: {
     ? `<div class="address-row">${thermalGpsIconSvg()}<span class="address-text">${esc(address)}</span></div>`
     : "";
   const seatChip = thermalSeatChipHtml(opts.seatVisual);
-  const brandName = esc(opts.restaurantName || "المطعم");
+  const rawBrand = (opts.restaurantName || "المطعم").trim() || "المطعم";
+  const brandName = esc(rawBrand);
+  const rawBranch = opts.branchName?.trim() || "";
   const kicker = opts.kicker?.trim() || "";
+
+  if (opts.inlineBrand) {
+    const branchLogo = (opts.branchLogoUrl || "").trim();
+    const logo = branchLogo ? `<img class="branch-head-logo" src="${esc(branchLogo)}" alt="" />` : "";
+    const nameLine = rawBranch ? `<div class="branch-head-name">${esc(rawBranch)}</div>` : "";
+    const addressLine = address ? `<div class="branch-head-address">${esc(address)}</div>` : "";
+    const phoneLine = phones.length
+      ? `<div class="branch-phones">${phones
+          .map(
+            (p) =>
+              `<span class="branch-phone">${thermalPhoneIconSvg()}<span class="phone-num">${esc(p)}</span></span>`
+          )
+          .join("")}</div>`
+      : "";
+    const kickerRow =
+      seatChip || kicker
+        ? `<div class="sales-title-row sales-kicker-row">
+            ${seatChip}
+            ${kicker ? `<div class="kicker">${esc(kicker)}</div>` : ""}
+          </div>`
+        : "";
+    return `
+    <div class="identity">
+      <div class="branch-head">
+        ${logo}
+        <div class="branch-head-copy">
+          ${nameLine}
+          ${addressLine}
+        </div>
+      </div>
+      ${kickerRow}
+      ${phoneLine}
+    </div>`;
+  }
+
   const titleRow =
     seatChip || kicker
       ? `<div class="sales-title-row">
@@ -572,10 +623,115 @@ function buildReceiptHtml(data: ThermalReceiptData) {
 <head>
   <meta charset="utf-8" />
   <title>${esc(printerTitle)}</title>
-  <style>${thermalBaseStyles()}</style>
+  <style>${thermalBaseStyles()}
+    .ticket.sales-tight { line-height: 1.12; padding-top: 1.4mm; padding-bottom: 2mm; }
+    .ticket.sales-tight .identity { margin-bottom: 1.4mm; padding-bottom: 1.2mm; }
+    .ticket.sales-tight .logo-wrap { margin-bottom: 1.2mm; }
+    .ticket.sales-tight .sales-title-row { margin-bottom: 1mm; padding-top: 0.8mm; padding-bottom: 0.8mm; }
+    .ticket.sales-tight .brand { margin-bottom: 0.4mm; }
+    .ticket.sales-tight .sub { margin: 0; line-height: 1.12; }
+    .ticket.sales-tight .address-row,
+    .ticket.sales-tight .phone-row { margin-top: 0.8mm; padding-top: 0.45mm; padding-bottom: 0.45mm; }
+    .ticket.sales-tight .meta { margin: 2px 0 3px; padding: 1px 6px; }
+    .ticket.sales-tight .line { margin: 0; line-height: 1.12; }
+    .ticket.sales-tight .sec { margin: 3px 0 1px; padding: 1px 0; }
+    .ticket.sales-tight .item-block { margin: 1px 0; padding-bottom: 1px; }
+    .ticket.sales-tight .item-name { margin: 0; line-height: 1.12; }
+    .ticket.sales-tight .sum-box { margin: 2px 0 2px; padding: 1px 6px; }
+    .ticket.sales-tight .grand { margin-top: 1px; padding-top: 1px; }
+    .ticket.sales-tight .footer { margin-top: 3px; padding-top: 2px; line-height: 1.15; }
+    .ticket.sales-tight .sales-kicker-row { margin: 0 0 1mm; padding-top: 0.6mm; padding-bottom: 0.6mm; }
+    .ticket.sales-tight .branch-head {
+      display: flex;
+      flex-direction: row;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 2.4mm;
+      margin: 0 0 1.2mm;
+      padding-bottom: 1.2mm;
+      border-bottom: 1.4px solid #111;
+    }
+    .ticket.sales-tight .branch-head-logo {
+      flex: 0 0 26mm;
+      width: 26mm;
+      height: 26mm;
+      object-fit: contain;
+      display: block;
+      border: 1.2px solid #111;
+      border-radius: 2.2mm;
+      background: #fff;
+      box-sizing: border-box;
+    }
+    .ticket.sales-tight .branch-head-copy {
+      flex: 1 1 auto;
+      min-width: 0;
+      text-align: right;
+    }
+    .ticket.sales-tight .branch-head-name {
+      font-size: 16px;
+      font-weight: 900;
+      line-height: 1.2;
+      word-break: break-word;
+    }
+    .ticket.sales-tight .branch-phones {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 2mm;
+      margin-top: 0.8mm;
+      width: 100%;
+    }
+    .ticket.sales-tight .branch-phone {
+      display: inline-flex;
+      align-items: center;
+      gap: 1mm;
+      min-width: 0;
+      font-size: 11px;
+      font-weight: 800;
+      direction: ltr;
+      unicode-bidi: plaintext;
+    }
+    .ticket.sales-tight .branch-phone .phone-num {
+      letter-spacing: 0.02em;
+    }
+    .ticket.sales-tight .branch-head-address {
+      margin-top: 0.7mm;
+      font-size: 10px;
+      font-weight: 700;
+      line-height: 1.25;
+      text-align: left;
+      word-break: break-word;
+    }
+    .ticket.sales-tight .pair-line {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      flex-wrap: nowrap;
+      gap: 3mm;
+      margin: 0.3mm 0;
+      line-height: 1.2;
+      width: 100%;
+    }
+    .ticket.sales-tight .pair {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 1.2mm;
+      min-width: 0;
+    }
+    .ticket.sales-tight .pair b {
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+    }
+    .ticket.sales-tight .pair-text {
+      direction: rtl;
+      unicode-bidi: plaintext;
+      white-space: normal;
+      font-variant-numeric: normal;
+    }
+  </style>
 </head>
 <body>
-  <div class="ticket">
+  <div class="ticket sales-tight">
     ${thermalIdentityHtml({
       restaurantName: data.restaurantName,
       branchName: data.branchName,
@@ -583,21 +739,28 @@ function buildReceiptHtml(data: ThermalReceiptData) {
       mobile1: data.mobile1,
       mobile2: data.mobile2,
       logoUrl: data.logoUrl,
+      restaurantLogoUrl: data.restaurantLogoUrl,
+      branchLogoUrl: data.branchLogoUrl,
+      inlineBrand: true,
       kicker: "فاتورة مبيعات",
       seatVisual: data.seatVisual,
     })}
 
     <div class="meta">
       <div class="line"><span>رقم الفاتورة</span><b>${esc(data.invoiceNumber)}</b></div>
-      <div class="line"><span>التاريخ</span><b>${esc(data.dateLabel)}</b></div>
-      <div class="line"><span>الوقت</span><b>${esc(data.timeLabel)}</b></div>
-      <div class="line"><span>نوع الطلب</span><b style="direction:rtl;unicode-bidi:plaintext;white-space:normal;">${esc(data.orderTypeLabel)}</b></div>
+      <div class="pair-line">
+        <span class="pair"><span>التاريخ</span><b>${esc(data.dateLabel)}</b></span>
+        <span class="pair"><span>الوقت</span><b>${esc(data.timeLabel)}</b></span>
+      </div>
+      <div class="pair-line">
+        <span class="pair"><span>نوع الطلب</span><b class="pair-text">${esc(data.orderTypeLabel)}</b></span>
+        <span class="pair"><span>الدفع</span><b class="pair-text">${esc(data.paymentLabel)}</b></span>
+      </div>
       ${
         !data.seatVisual && data.seatLabel
           ? `<div class="line"><span>المكان</span><b style="direction:rtl;unicode-bidi:plaintext;white-space:normal;">${esc(data.seatLabel)}</b></div>`
           : ""
       }
-      <div class="line"><span>الدفع</span><b style="direction:rtl;unicode-bidi:plaintext;white-space:normal;">${esc(data.paymentLabel)}</b></div>
     </div>
 
     <div class="sec">تفاصيل الفاتورة</div>
@@ -628,7 +791,7 @@ function buildReceiptHtml(data: ThermalReceiptData) {
       }
     </div>
 
-    <div class="footer">شكراً لزيارتكم · نتمنى لكم وجبة شهية</div>
+    <div class="footer">${esc((data.footerText ?? "").trim() || DEFAULT_RECEIPT_FOOTER)}</div>
   </div>
 </body>
 </html>`;

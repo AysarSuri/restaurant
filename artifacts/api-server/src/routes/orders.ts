@@ -87,27 +87,28 @@ async function resolveDeviceSalesRouting(
     };
   }
 
-  if (bid != null) {
-    const paymentCols = {
-      branchId: devicePrintersTable.branchId,
-      deviceKey: devicePrintersTable.deviceKey,
-      salesPaymentAt: devicePrintersTable.salesPaymentAt,
-      salesPaymentAtDineIn: devicePrintersTable.salesPaymentAtDineIn,
-      salesPaymentAtTakeaway: devicePrintersTable.salesPaymentAtTakeaway,
-      salesPaymentAtDelivery: devicePrintersTable.salesPaymentAtDelivery,
-      salesSendToKitchen: devicePrintersTable.salesSendToKitchen,
+  const paymentCols = {
+    branchId: devicePrintersTable.branchId,
+    deviceKey: devicePrintersTable.deviceKey,
+    salesPaymentAt: devicePrintersTable.salesPaymentAt,
+    salesPaymentAtDineIn: devicePrintersTable.salesPaymentAtDineIn,
+    salesPaymentAtTakeaway: devicePrintersTable.salesPaymentAtTakeaway,
+    salesPaymentAtDelivery: devicePrintersTable.salesPaymentAtDelivery,
+    salesSendToKitchen: devicePrintersTable.salesSendToKitchen,
+  };
+  const printers = await db.select(paymentCols).from(devicePrintersTable);
+  const onThisBranch =
+    bid == null ? [] : printers.filter((row) => Number(row.branchId) === bid);
+  const legacy =
+    (key ? onThisBranch.find((row) => row.deviceKey === key) : undefined) ??
+    (onThisBranch.length === 1 ? onThisBranch[0] : undefined) ??
+    (key ? printers.find((row) => row.deviceKey === key) : undefined) ??
+    (printers.length === 1 ? printers[0] : undefined);
+  if (legacy) {
+    return {
+      paymentAt: paymentAtFromDevice(legacy, type),
+      sendToKitchen: legacy.salesSendToKitchen !== false,
     };
-    const printers = await db.select(paymentCols).from(devicePrintersTable);
-    const onThisBranch = printers.filter((row) => Number(row.branchId) === bid);
-    const legacy =
-      (key ? onThisBranch.find((row) => row.deviceKey === key) : undefined) ??
-      (onThisBranch.length === 1 ? onThisBranch[0] : undefined);
-    if (legacy) {
-      return {
-        paymentAt: paymentAtFromDevice(legacy, type),
-        sendToKitchen: legacy.salesSendToKitchen !== false,
-      };
-    }
   }
 
   const [settings] = await db.select().from(appSettingsTable).limit(1);

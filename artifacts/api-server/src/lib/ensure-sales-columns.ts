@@ -3,7 +3,7 @@ import { db } from "@workspace/db";
 import { logger } from "./logger";
 
 /** Bump when new ALTER COLUMN blocks are added so they run after hot reload / redeploy. */
-const ENSURE_VERSION = 8;
+const ENSURE_VERSION = 9;
 let ensuredVersion = 0;
 let ensurePromise: Promise<void> | null = null;
 
@@ -94,6 +94,10 @@ export async function ensureSalesDeviceColumns() {
         await db.execute(sql`
           ALTER TABLE app_settings
           ADD COLUMN IF NOT EXISTS delivery_require_address boolean NOT NULL DEFAULT true
+        `);
+        await db.execute(sql`
+          ALTER TABLE app_settings
+          ADD COLUMN IF NOT EXISTS receipt_footer text NOT NULL DEFAULT 'شكراً لزيارتكم · نتمنى لكم وجبة شهية'
         `);
         await db.execute(sql`
           ALTER TABLE orders
@@ -207,6 +211,36 @@ export async function ensureSalesDeviceColumns() {
           FROM device_printers
           WHERE branch_id IS NOT NULL
           ON CONFLICT (device_key, branch_id) DO NOTHING
+        `);
+        // Per-type columns were added as 'pos' and hid an older «كاشير» choice
+        // stored only in sales_payment_at. Restore table collection to cashier.
+        await db.execute(sql`
+          UPDATE device_printers
+          SET sales_payment_at_dine_in = 'cashier'
+          WHERE lower(coalesce(sales_payment_at, '')) = 'cashier'
+            AND lower(coalesce(sales_payment_at_dine_in, 'pos')) = 'pos'
+        `);
+        await db.execute(sql`
+          UPDATE device_branch_sales
+          SET
+            sales_payment_at_dine_in = 'cashier',
+            sales_payment_at = 'cashier'
+          WHERE lower(coalesce(sales_payment_at, '')) = 'cashier'
+            AND lower(coalesce(sales_payment_at_dine_in, 'pos')) = 'pos'
+        `);
+        await db.execute(sql`
+          UPDATE device_branch_sales s
+          SET
+            sales_payment_at_dine_in = 'cashier',
+            sales_payment_at = CASE
+              WHEN lower(coalesce(s.sales_payment_at, '')) = 'pos' THEN 'cashier'
+              ELSE s.sales_payment_at
+            END
+          FROM device_printers p
+          WHERE p.device_key = s.device_key
+            AND p.branch_id IS NOT DISTINCT FROM s.branch_id
+            AND lower(coalesce(p.sales_payment_at_dine_in, '')) = 'cashier'
+            AND lower(coalesce(s.sales_payment_at_dine_in, 'pos')) = 'pos'
         `);
       } catch (err) {
         ensurePromise = null;

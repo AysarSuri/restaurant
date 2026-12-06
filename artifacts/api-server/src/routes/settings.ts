@@ -99,6 +99,7 @@ function serializeSettings(settings: typeof appSettingsTable.$inferSelect) {
     deliveryRequireDriver: settings.deliveryRequireDriver !== false,
     deliveryRequirePhone: settings.deliveryRequirePhone !== false,
     deliveryRequireAddress: settings.deliveryRequireAddress !== false,
+    receiptFooter: String(settings.receiptFooter ?? "").trim(),
     cashOpeningBalance: Math.max(
       0,
       parseFloat(String((settings as { cashOpeningBalance?: string }).cashOpeningBalance ?? "0")) || 0
@@ -131,6 +132,7 @@ router.put("/", async (req, res) => {
     deliveryRequireDriver,
     deliveryRequirePhone,
     deliveryRequireAddress,
+    receiptFooter,
     cashOpeningBalance,
   } = req.body ?? {};
 
@@ -244,6 +246,19 @@ router.put("/", async (req, res) => {
   let nextRequireAddress = settings.deliveryRequireAddress !== false;
   if (deliveryRequireAddress != null) nextRequireAddress = Boolean(deliveryRequireAddress);
 
+  let nextReceiptFooter = String(settings.receiptFooter ?? "").trim();
+  if (receiptFooter != null) {
+    const text = String(receiptFooter).trim();
+    if (text.length > 400) {
+      res.status(400).json({
+        success: false,
+        message: "نص نهاية الفاتورة طويل جداً (الحد 400 حرف)",
+      });
+      return;
+    }
+    nextReceiptFooter = text;
+  }
+
   let nextCashOpening = Math.max(
     0,
     parseFloat(String((settings as { cashOpeningBalance?: string }).cashOpeningBalance ?? "0")) || 0
@@ -274,6 +289,7 @@ router.put("/", async (req, res) => {
       deliveryRequireDriver: nextRequireDriver,
       deliveryRequirePhone: nextRequirePhone,
       deliveryRequireAddress: nextRequireAddress,
+      receiptFooter: nextReceiptFooter,
       cashOpeningBalance: nextCashOpening.toFixed(2),
       updatedAt: new Date(),
     } as any)
