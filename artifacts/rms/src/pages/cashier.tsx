@@ -824,6 +824,7 @@ export default function Cashier() {
       discount: number;
       total: number;
       received: number;
+      print?: boolean;
     }
   ) => {
     // Cashier collect = واصل only — never send to kitchen from this screen
@@ -844,20 +845,23 @@ export default function Cashier() {
       },
       {
         onSuccess: () => {
-          try {
-            printCashierSalesReceipt(orderSnapshot, {
-              paymentMethod: opts.paymentMethod,
-              cardName: opts.cardName,
-              discount: opts.discount,
-              total: opts.total,
-              received: opts.received,
-            });
-          } catch {
-            toast({
-              variant: "destructive",
-              title: t("cashier.printFailed"),
-              description: t("pos.printPopupBlocked"),
-            });
+          const shouldPrint = opts.print !== false;
+          if (shouldPrint) {
+            try {
+              printCashierSalesReceipt(orderSnapshot, {
+                paymentMethod: opts.paymentMethod,
+                cardName: opts.cardName,
+                discount: opts.discount,
+                total: opts.total,
+                received: opts.received,
+              });
+            } catch {
+              toast({
+                variant: "destructive",
+                title: t("cashier.printFailed"),
+                description: t("pos.printPopupBlocked"),
+              });
+            }
           }
           setPaymentDialog(null);
           setSelectedOrder(null);
@@ -871,17 +875,19 @@ export default function Cashier() {
           void refreshAll(false);
           setPage("paid");
           toast({
-            title: t("pos.savedPrinted"),
-            description: devicePrinter?.printerName?.trim()
-              ? t("pos.printNamed", { name: devicePrinter.printerName.trim() })
-              : t("pos.printGeneric"),
+            title: shouldPrint ? t("pos.savedPrinted") : t("pos.paidWithoutPrintOk"),
+            description: shouldPrint
+              ? devicePrinter?.printerName?.trim()
+                ? t("pos.printNamed", { name: devicePrinter.printerName.trim() })
+                : t("pos.printGeneric")
+              : undefined,
           });
         },
       }
     );
   };
 
-  const confirmCashierCollect = () => {
+  const confirmCashierCollect = (withPrint: boolean) => {
     if (!paymentDialog) return;
     const orderSnapshot = paymentDialog;
     const subtotal = Number(orderSnapshot.subtotal) || 0;
@@ -906,6 +912,7 @@ export default function Cashier() {
       discount,
       total,
       received: paymentMethod === "cash" ? checkoutReceived : total,
+      print: withPrint,
     });
   };
 
@@ -1867,15 +1874,27 @@ export default function Cashier() {
               </div>
             ) : null}
 
-            <Button
-              className="w-full h-14 text-sm sm:text-base touch-manipulation gap-2 font-extrabold rounded-2xl"
-              isLoading={isUpdating}
-              disabled={!canConfirmCollect}
-              onClick={confirmCashierCollect}
-            >
-              <CheckCircle2 className="w-5 h-5" />
-              {t("cashier.confirmPaid")}
-            </Button>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <Button
+                variant="outline"
+                className="h-14 text-sm sm:text-base touch-manipulation gap-2 font-extrabold rounded-2xl border-2"
+                isLoading={isUpdating}
+                disabled={!canConfirmCollect}
+                onClick={() => confirmCashierCollect(false)}
+              >
+                <CheckCircle2 className="w-5 h-5" />
+                {t("pos.paidWithoutPrint")}
+              </Button>
+              <Button
+                className="h-14 text-sm sm:text-base touch-manipulation gap-2 font-extrabold rounded-2xl"
+                isLoading={isUpdating}
+                disabled={!canConfirmCollect}
+                onClick={() => confirmCashierCollect(true)}
+              >
+                <Printer className="w-5 h-5" />
+                {t("cashier.confirmPaid")}
+              </Button>
+            </div>
           </div>
         ) : null}
       </Dialog>
