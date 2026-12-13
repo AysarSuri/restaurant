@@ -6,6 +6,7 @@ import {
   useGetMenuCategories,
   useCreateOrder,
   useUpdateOrder,
+  useUpdateOrderStatus,
   useGetSettings,
   useGetTables,
   useUpdateTable,
@@ -235,8 +236,9 @@ export default function POS() {
     });
   const { mutate: createOrder, isPending: isCreating } = useCreateOrder();
   const { mutate: updateOrder, isPending: isUpdatingOrder } = useUpdateOrder();
+  const { mutate: updateOrderStatus, isPending: isUpdatingStatus } = useUpdateOrderStatus();
   const { mutate: updateTable, isPending: isUpdatingPerson } = useUpdateTable();
-  const isSavingOrder = isCreating || isUpdatingOrder;
+  const isSavingOrder = isCreating || isUpdatingOrder || isUpdatingStatus;
   const deviceKey = useMemo(() => getOrCreateDeviceKey(), []);
 
   const currentBranch = useMemo(() => {
@@ -1242,9 +1244,21 @@ export default function POS() {
     };
 
     if (editingOrderId != null) {
+      const orderId = editingOrderId;
+      const existing = todayBranchOrders.find((o) => o.id === orderId);
+      const nextStatus =
+        existing?.status === "preparing" ||
+        existing?.status === "ready" ||
+        existing?.status === "served" ||
+        existing?.status === "paid" ||
+        existing?.status === "confirmed"
+          ? existing.status
+          : salesSendToKitchen
+            ? "preparing"
+            : "paid";
       updateOrder(
         {
-          id: editingOrderId,
+          id: orderId,
           data: {
             discount: discount || undefined,
             notes: cardNote,
@@ -1252,7 +1266,26 @@ export default function POS() {
           },
         },
         {
-          onSuccess: (order) => afterSaveSuccess(order as Order),
+          onSuccess: () => {
+            updateOrderStatus(
+              {
+                id: orderId,
+                data: {
+                  status: nextStatus,
+                  paymentMethod,
+                  cardId:
+                    paymentMethod === "card" && opts?.cardId != null
+                      ? opts.cardId
+                      : null,
+                  discount: discount || 0,
+                } as any,
+              },
+              {
+                onSuccess: (order) => afterSaveSuccess(order as Order),
+                onError: orderSaveErrorToast,
+              }
+            );
+          },
           onError: orderSaveErrorToast,
         }
       );
@@ -3136,7 +3169,7 @@ export default function POS() {
                 onClick={() => confirmDirectCheckout(false)}
               >
                 <CheckCircle2 className="w-5 h-5" />
-                {t("pos.saveInvoice")}
+                {t("pos.paidWithoutPrint")}
               </Button>
               <Button
                 className="h-14 text-sm sm:text-base touch-target gap-2"
