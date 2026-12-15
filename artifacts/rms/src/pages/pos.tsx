@@ -1223,8 +1223,17 @@ export default function POS() {
         address: addressSnapshot,
       });
       invalidateOrdersQueries();
+      // واصل بدون طبع: invoice + received amount are already stored.
+      // Close this form and return to the sales screen — no success dialog, no thermal print.
+      if (!opts?.print) {
+        setIsReceivedPadOpen(false);
+        setIsDiscountPadOpen(false);
+        resetOrder();
+        toast({ title: t("pos.paidWithoutPrintOk") });
+        return;
+      }
       setOrderSuccess(true);
-      if (opts?.print && receiptData) {
+      if (receiptData) {
         try {
           printThermalReceipt(receiptData);
           toast({

@@ -873,7 +873,8 @@ export default function Cashier() {
           bumpOrdersLive();
           bumpStockLive();
           void refreshAll(false);
-          setPage("paid");
+          // واصل بدون طبع stays on the current screen. Only a printed collect opens the paid list.
+          if (shouldPrint) setPage("paid");
           toast({
             title: shouldPrint ? t("pos.savedPrinted") : t("pos.paidWithoutPrintOk"),
             description: shouldPrint
