@@ -1259,6 +1259,11 @@ const ar: Messages = {
   "reports.invoiceCount": "عدد الفواتير",
   "reports.rows": "الصفوف",
   "reports.categorySelected": "فئة محددة",
+  "reports.thermalTitle": "تقرير حراري",
+  "reports.thermalHint": "حسب التاريخين · عدد ومبلغ كل فئة · المصاريف حسب النوع · المتبقي",
+  "reports.printThermal": "طباعة التقرير الحراري",
+  "reports.thermalPrinting": "جاري تجهيز التقرير الحراري",
+  "reports.thermalFailed": "تعذر تحميل التقرير الحراري",
 };
 
 const en: Messages = {
@@ -2519,6 +2524,11 @@ const en: Messages = {
   "reports.invoiceCount": "Invoice count",
   "reports.rows": "Rows",
   "reports.categorySelected": "Selected category",
+  "reports.thermalTitle": "Thermal report",
+  "reports.thermalHint": "By date range · category qty and amount · expenses by type · remaining",
+  "reports.printThermal": "Print thermal report",
+  "reports.thermalPrinting": "Preparing thermal report",
+  "reports.thermalFailed": "Could not load the thermal report",
 };
 
 const ku: Messages = {
@@ -3734,6 +3744,11 @@ const ku: Messages = {
   "reports.invoiceCount": "هژمارا پسوولان",
   "reports.rows": "رێز",
   "reports.categorySelected": "پۆلێ هەلبژارتی",
+  "reports.thermalTitle": "راپۆرتا گەرم",
+  "reports.thermalHint": "ب گوڕێ دیرۆکان · هژمار و بهایێ هەر پۆلەکێ · مەزاخت ب گوڕێ جۆری · مایى",
+  "reports.printThermal": "چاپکرنا راپۆرتا گەرم",
+  "reports.thermalPrinting": "راپۆرتا گەرم دهێتە ئامادەکرن",
+  "reports.thermalFailed": "بارکرنا راپۆرتا گەرم نەشیا",
 };
 
 export const messages: Record<Locale, Messages> = { ar, en, ku };

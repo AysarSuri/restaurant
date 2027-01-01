@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import {
   useGetSalesBreakdown,
   useGetSalesProfit,
@@ -8,13 +8,15 @@ import {
   getSalesBreakdownQueryKey,
   getSalesProfitQueryKey,
   getSalesDiscountsQueryKey,
+  getPeriodThermal,
   type SalesBreakdownGroupBy,
 } from "@workspace/api-client-react";
-import { Button } from "@/components/ui-elements";
+import { Button, Dialog } from "@/components/ui-elements";
 import { YmdDateInput } from "@/components/ymd-date-input";
 import { BranchSwitcher } from "@/components/branch-switcher";
 import { useBranch } from "@/lib/branch-context";
 import { useI18n } from "@/i18n";
+import { periodThermalReportHtml } from "@/lib/print-receipt";
 import {
   BadgePercent,
   BarChart3,
@@ -24,6 +26,7 @@ import {
   Loader2,
   Package,
   PiggyBank,
+  Printer,
   RefreshCw,
   ShoppingBag,
   Tags,
@@ -95,6 +98,166 @@ const GROUP_OPTS: {
   { id: "item", labelKey: "reports.groupByItem", icon: Tags },
   { id: "category", labelKey: "reports.groupByCategory", icon: Layers },
 ];
+
+function PeriodThermalBar() {
+  const { formatDate, t } = useI18n();
+  const { selectedBranchId, branchLabel } = useBranch();
+  const [from, setFrom] = useState(todayDate);
+  const [to, setTo] = useState(todayDate);
+  const [printing, setPrinting] = useState(false);
+  const [error, setError] = useState("");
+  const [previewHtml, setPreviewHtml] = useState<string | null>(null);
+  const previewFrameRef = useRef<HTMLIFrameElement>(null);
+
+  const printThermal = async () => {
+    setPrinting(true);
+    setError("");
+    try {
+      const data = await getPeriodThermal({
+        from: from || todayDate(),
+        to: to || todayDate(),
+        filterBranchId:
+          typeof selectedBranchId === "number" ? selectedBranchId : undefined,
+      });
+      const html = periodThermalReportHtml({
+        restaurantName: data.restaurantName,
+        logoUrl: data.logoUrl,
+        mobile: data.mobile,
+        branchName: data.branchName || branchLabel || t("reports.allBranches"),
+        branchAddress: data.branchAddress,
+        fromLabel: formatDate(data.from),
+        toLabel: formatDate(data.to),
+        sales: {
+          byCategory: data.sales.byCategory.map((c) => ({
+            name: c.name,
+            qty: c.qty,
+            amount: c.amount,
+          })),
+          total: data.sales.total,
+          totalQty: data.sales.byCategory.reduce((s, c) => s + (c.qty || 0), 0),
+          discountTotal: data.sales.discountTotal,
+          receivedTotal: data.sales.receivedTotal,
+        },
+        expenses: {
+          total: data.expenses.total,
+          byType: (data.expenses.byType ?? []).map((e) => ({
+            name: e.name,
+            amount: e.amount,
+          })),
+        },
+        remaining: data.remaining,
+        formatMoney: fmtMoney,
+        formatQty: fmtQty,
+      });
+      setPreviewHtml(html);
+    } catch (err: unknown) {
+      const message =
+        err && typeof err === "object" && "message" in err
+          ? String((err as { message?: string }).message || "")
+          : "";
+      setError(message || t("reports.thermalFailed"));
+    } finally {
+      setPrinting(false);
+    }
+  };
+
+  const printPreview = () => {
+    const win = previewFrameRef.current?.contentWindow;
+    if (!win) return;
+    try {
+      win.focus();
+      win.print();
+    } catch {
+      setError(t("reports.thermalFailed"));
+    }
+  };
+
+  return (
+    <section className="rounded-[1.5rem] border border-border/55 bg-background/90 p-4 sm:p-5 space-y-3 shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p className="text-[13px] font-black">{t("reports.thermalTitle")}</p>
+          <p className="text-[11px] font-bold text-muted-foreground mt-0.5">
+            {t("reports.thermalHint")}
+          </p>
+        </div>
+        <span className="text-[11px] font-bold text-muted-foreground">
+          {t("reports.branchPrefix")}: {branchLabel || t("reports.allBranches")}
+        </span>
+      </div>
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+        <div>
+          <label className="text-[11px] font-bold text-muted-foreground mb-1 block">
+            {t("reports.fromDate")}
+          </label>
+          <YmdDateInput value={from} onChange={setFrom} className="h-11 rounded-xl" />
+        </div>
+        <div>
+          <label className="text-[11px] font-bold text-muted-foreground mb-1 block">
+            {t("reports.toDate")}
+          </label>
+          <YmdDateInput value={to} onChange={setTo} className="h-11 rounded-xl" />
+        </div>
+        <div className="col-span-2 flex items-end">
+          <Button
+            type="button"
+            className="h-11 w-full rounded-full px-6 font-extrabold gap-2"
+            onClick={() => void printThermal()}
+            disabled={printing}
+          >
+            {printing ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Printer className="w-4 h-4" />
+            )}
+            {printing ? t("reports.thermalPrinting") : t("reports.printThermal")}
+          </Button>
+        </div>
+      </div>
+
+      {error ? (
+        <p className="text-[12px] font-bold text-rose-600">{error}</p>
+      ) : null}
+
+      <Dialog
+        isOpen={Boolean(previewHtml)}
+        onClose={() => setPreviewHtml(null)}
+        title={t("reports.thermalTitle")}
+        maxWidth="max-w-md"
+      >
+        <div className="space-y-3">
+          <div className="max-h-[70vh] overflow-auto rounded-2xl border border-border/60 bg-white">
+            <iframe
+              ref={previewFrameRef}
+              title={t("reports.thermalTitle")}
+              srcDoc={previewHtml ?? ""}
+              className="mx-auto block h-[68vh] w-[86mm] max-w-full border-0 bg-white"
+            />
+          </div>
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              className="h-11 flex-1 rounded-full font-extrabold gap-2"
+              onClick={printPreview}
+            >
+              <Printer className="w-4 h-4" />
+              {t("reports.printThermal")}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11 rounded-full px-5 font-extrabold"
+              onClick={() => setPreviewHtml(null)}
+            >
+              {t("common.close")}
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+    </section>
+  );
+}
 
 function SalesReportPage() {
   const { formatDate, t } = useI18n();
@@ -1058,6 +1221,8 @@ export default function Reports() {
             <BranchSwitcher />
           </div>
         </header>
+
+        <PeriodThermalBar />
 
         <nav className="rounded-[1.4rem] border border-border/55 bg-background/85 p-2 flex gap-2 overflow-x-auto shadow-sm">
           {PAGES.map((p) => {

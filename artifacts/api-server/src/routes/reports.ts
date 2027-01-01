@@ -8,6 +8,10 @@ import {
   restaurantTablesTable,
   customersTable,
   inventoryTable,
+  expensesTable,
+  expenseTypesTable,
+  branchesTable,
+  appSettingsTable,
 } from "@workspace/db/schema";
 import { eq, sql, and, gte, lte, lt, ne, isNotNull, or, type SQL } from "drizzle-orm";
 import { parseBranchScope, branchEq } from "../lib/branch-scope";
@@ -694,6 +698,165 @@ router.get("/top-items", async (req, res) => {
       totalRevenue: Number(r.totalRevenue),
     }))
   );
+});
+
+/**
+ * Period thermal summary for the reports form.
+ * Same totals as the shift thermal report, filtered by two dates + branch / all branches.
+ * Category totals, sales summary, expenses total, remaining — no line details.
+ */
+router.get("/period-thermal", async (req, res) => {
+  const scope = parseBranchScope(req);
+  const from = normalizeYmd(req.query.from) ?? todayYmd();
+  const to = normalizeYmd(req.query.to) ?? from;
+  const rangeStart = from <= to ? from : to;
+  const rangeEnd = from <= to ? to : from;
+
+  const filterBranchId = Number(req.query.filterBranchId ?? req.query.branchId);
+  const branchFilter =
+    Number.isFinite(filterBranchId) && filterBranchId > 0
+      ? filterBranchId
+      : scope.mode === "one"
+        ? scope.branchId
+        : null;
+
+  const scopeBranch = branchEq(ordersTable.branchId, scope);
+  const orderWhere = combine(
+    gte(ordersTable.createdAt, dayStart(rangeStart)),
+    lt(ordersTable.createdAt, dayEndExclusive(rangeEnd)),
+    orderReceivedCond(),
+    scopeBranch,
+    branchFilter != null ? eq(ordersTable.branchId, branchFilter) : undefined
+  );
+
+  const categoryRows = await db
+    .select({
+      categoryId: menuCategoriesTable.id,
+      categoryName: menuCategoriesTable.nameAr,
+      categoryNameEn: menuCategoriesTable.name,
+      amount: sql<number>`coalesce(sum(${orderItemsTable.totalPrice}::numeric), 0)`,
+      qty: sql<number>`coalesce(sum(${orderItemsTable.quantity}), 0)`,
+    })
+    .from(orderItemsTable)
+    .innerJoin(ordersTable, eq(orderItemsTable.orderId, ordersTable.id))
+    .innerJoin(menuItemsTable, eq(orderItemsTable.menuItemId, menuItemsTable.id))
+    .innerJoin(
+      menuCategoriesTable,
+      eq(menuItemsTable.categoryId, menuCategoriesTable.id)
+    )
+    .where(orderWhere)
+    .groupBy(
+      menuCategoriesTable.id,
+      menuCategoriesTable.nameAr,
+      menuCategoriesTable.name
+    )
+    .orderBy(sql`sum(${orderItemsTable.totalPrice}::numeric) desc`);
+
+  const salesByCategory = categoryRows.map((r) => ({
+    categoryId: r.categoryId,
+    name: r.categoryName || r.categoryNameEn || "—",
+    amount: money(r.amount),
+    qty: Number(r.qty) || 0,
+  }));
+  const salesTotal = money(salesByCategory.reduce((s, r) => s + r.amount, 0));
+
+  const [discountAgg] = await db
+    .select({
+      total: sql<number>`coalesce(sum(${ordersTable.discount}::numeric), 0)`,
+    })
+    .from(ordersTable)
+    .where(
+      combine(orderWhere, sql`coalesce(${ordersTable.discount}::numeric, 0) > 0`)
+    );
+
+  const [receivedAgg] = await db
+    .select({
+      total: sql<number>`coalesce(sum(${ordersTable.total}::numeric), 0)`,
+      count: sql<number>`count(*)`,
+    })
+    .from(ordersTable)
+    .where(orderWhere);
+
+  const salesDiscountTotal = money(discountAgg?.total);
+  const salesReceivedTotal = money(receivedAgg?.total);
+  const salesInvoiceCount = Number(receivedAgg?.count) || 0;
+
+  const expenseDateSql = sql`coalesce(${expensesTable.expenseDate}, to_char(${expensesTable.date}, 'YYYY-MM-DD'))`;
+  const expenseWhere = combine(
+    branchEq(expensesTable.branchId, scope),
+    branchFilter != null ? eq(expensesTable.branchId, branchFilter) : undefined,
+    sql`${expenseDateSql} >= ${rangeStart}`,
+    sql`${expenseDateSql} <= ${rangeEnd}`
+  );
+
+  const expenseTypeName = sql<string>`coalesce(nullif(trim(${expenseTypesTable.name}), ''), nullif(trim(${expensesTable.category}), ''), 'مصروف')`;
+  const expenseTypeRows = await db
+    .select({
+      name: expenseTypeName,
+      amount: sql<number>`coalesce(sum(${expensesTable.amount}::numeric), 0)`,
+    })
+    .from(expensesTable)
+    .leftJoin(
+      expenseTypesTable,
+      eq(expensesTable.expenseTypeId, expenseTypesTable.id)
+    )
+    .where(expenseWhere)
+    .groupBy(expenseTypeName)
+    .orderBy(sql`sum(${expensesTable.amount}::numeric) desc`);
+
+  const expensesByType = expenseTypeRows.map((r) => ({
+    name: r.name || "مصروف",
+    amount: money(r.amount),
+  }));
+  const expensesTotal = money(expensesByType.reduce((s, r) => s + r.amount, 0));
+  const remaining = money(salesReceivedTotal - expensesTotal);
+
+  const [settings] = await db.select().from(appSettingsTable).limit(1);
+  const restaurantName = settings?.restaurantName?.trim() || "المطعم";
+  const settingsLogo = (settings?.logoUrl || "").trim() || null;
+  const mobile = settings?.mobile?.trim() || null;
+
+  let branchName = "كل الفروع";
+  let branchAddress: string | null = null;
+  let logoUrl = settingsLogo;
+  if (branchFilter != null) {
+    const [branch] = await db
+      .select({
+        name: branchesTable.name,
+        address: branchesTable.address,
+        logoUrl: branchesTable.logoUrl,
+        mobile1: branchesTable.mobile1,
+      })
+      .from(branchesTable)
+      .where(eq(branchesTable.id, branchFilter))
+      .limit(1);
+    branchName = branch?.name?.trim() || "—";
+    branchAddress = branch?.address?.trim() || null;
+    logoUrl = (branch?.logoUrl || "").trim() || settingsLogo;
+  }
+
+  res.json({
+    from: rangeStart,
+    to: rangeEnd,
+    branchId: branchFilter,
+    restaurantName,
+    logoUrl,
+    mobile,
+    branchName,
+    branchAddress,
+    sales: {
+      byCategory: salesByCategory,
+      total: salesTotal,
+      discountTotal: salesDiscountTotal,
+      receivedTotal: salesReceivedTotal,
+      invoiceCount: salesInvoiceCount,
+    },
+    expenses: {
+      total: expensesTotal,
+      byType: expensesByType,
+    },
+    remaining,
+  });
 });
 
 export default router;
