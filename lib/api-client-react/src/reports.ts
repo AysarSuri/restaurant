@@ -301,3 +301,68 @@ export function useGetSalesDiscounts(
     SalesDiscountResponse
   > & { queryKey: QueryKey });
 }
+
+export interface PeriodThermalCategory {
+  categoryId: number;
+  name: string;
+  amount: number;
+  qty: number;
+}
+
+export interface PeriodThermalResponse {
+  from: string;
+  to: string;
+  branchId: number | null;
+  restaurantName: string;
+  logoUrl: string | null;
+  mobile: string | null;
+  branchName: string;
+  branchAddress: string | null;
+  sales: {
+    byCategory: PeriodThermalCategory[];
+    total: number;
+    discountTotal: number;
+    receivedTotal: number;
+    invoiceCount: number;
+  };
+  expenses: {
+    total: number;
+    byType: { name: string; amount: number }[];
+  };
+  remaining: number;
+}
+
+export interface PeriodThermalParams {
+  from?: string;
+  to?: string;
+  filterBranchId?: number;
+}
+
+const periodThermalBase = "/api/reports/period-thermal";
+
+function periodThermalQs(params?: PeriodThermalParams) {
+  if (!params) return "";
+  const sp = new URLSearchParams();
+  if (params.from) sp.set("from", params.from);
+  if (params.to) sp.set("to", params.to);
+  if (params.filterBranchId && params.filterBranchId > 0) {
+    sp.set("filterBranchId", String(params.filterBranchId));
+  }
+  const s = sp.toString();
+  return s ? `?${s}` : "";
+}
+
+export const getPeriodThermalQueryKey = (params?: PeriodThermalParams) =>
+  [periodThermalBase, params ?? {}] as const;
+
+export const getPeriodThermal = (
+  params?: PeriodThermalParams,
+  options?: RequestOpts
+) =>
+  customFetch<PeriodThermalResponse>(
+    `${periodThermalBase}${periodThermalQs(params)}`,
+    {
+      ...options,
+      method: "GET",
+    }
+  );

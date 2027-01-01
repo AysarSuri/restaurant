@@ -3253,3 +3253,132 @@ export function printShiftReportThermal(data: ShiftThermalReportData) {
     "تقرير وردية 80×80"
   );
 }
+
+export type PeriodThermalReportData = {
+  restaurantName: string;
+  logoUrl?: string | null;
+  mobile?: string | null;
+  branchName: string;
+  branchAddress?: string | null;
+  fromLabel: string;
+  toLabel: string;
+  sales: {
+    byCategory: { name: string; qty: number; amount: number }[];
+    total: number;
+    totalQty: number;
+    discountTotal: number;
+    receivedTotal: number;
+  };
+  expenses: {
+    total: number;
+    byType: { name: string; amount: number }[];
+  };
+  remaining: number;
+  formatMoney: (n: number) => string;
+  formatQty?: (n: number) => string;
+};
+
+function buildPeriodThermalHtml(data: PeriodThermalReportData) {
+  const money = (n: number) => esc(data.formatMoney(n));
+  const qty = (n: number) =>
+    esc((data.formatQty ?? ((v: number) => String(Math.round(v))))(n));
+  const phone = data.mobile?.trim() || "";
+
+  const catRows = data.sales.byCategory
+    .map(
+      (c) => `<div class="line cat-line">
+        <span>${esc(c.name)}</span>
+        <b dir="ltr">${qty(c.qty)}</b>
+        <b dir="ltr">${money(c.amount)}</b>
+      </div>`
+    )
+    .join("");
+
+  const expenseRows = data.expenses.byType
+    .map(
+      (e) => `<div class="line">
+        <span>${esc(e.name || "مصروف")}</span>
+        <b dir="ltr">${money(e.amount)}</b>
+      </div>`
+    )
+    .join("");
+
+  return `<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<title>تقرير حراري</title>
+<style>
+  ${thermalBaseStyles()}
+  .cat-head, .cat-line {
+    display: flex; justify-content: space-between; gap: 6px; align-items: baseline;
+  }
+  .cat-head span, .cat-line span { flex: 1 1 auto; }
+  .cat-head b, .cat-line b { flex: 0 0 18mm; text-align: left; }
+  .cat-head { font-size: 11px; font-weight: 800; margin: 2px 0 4px; }
+</style>
+</head>
+<body>
+  <div class="ticket">
+  ${thermalLogoHtml(data.logoUrl)}
+  <p class="brand">${esc(data.restaurantName)}</p>
+  <div class="kicker">تقرير حراري</div>
+  ${phone ? `<div class="sub" dir="ltr">${esc(phone)}</div>` : ""}
+  ${data.branchAddress?.trim() ? `<div class="sub">${esc(data.branchAddress.trim())}</div>` : ""}
+
+  <div class="meta">
+    <div class="line"><span>الفرع</span><b style="direction:rtl;unicode-bidi:plaintext;white-space:normal;">${esc(data.branchName)}</b></div>
+    <div class="line"><span>من تاريخ</span><b>${esc(data.fromLabel)}</b></div>
+    <div class="line"><span>إلى تاريخ</span><b>${esc(data.toLabel)}</b></div>
+  </div>
+
+  <div class="sec">المبيعات حسب الفئة</div>
+  ${
+    catRows
+      ? `<div class="cat-head"><span>الفئة</span><b>العدد</b><b>المبلغ</b></div>${catRows}`
+      : `<div class="sub">لا مبيعات</div>`
+  }
+  <div class="sum-box">
+    <div class="line"><span>مجموع العدد</span><b>${qty(data.sales.totalQty)}</b></div>
+    <div class="line"><span>مجموع المبيعات</span><b>${money(data.sales.total)}</b></div>
+    <div class="line"><span>خصومات المبيعات</span><b>${money(data.sales.discountTotal)}</b></div>
+    <div class="grand"><span>الواصل من المبيعات</span><span>${money(data.sales.receivedTotal)}</span></div>
+  </div>
+
+  <div class="sec">المصاريف حسب النوع</div>
+  ${expenseRows || `<div class="sub">لا مصاريف</div>`}
+  <div class="sum-box">
+    <div class="line"><span>مجموع المصاريف</span><b>${money(data.expenses.total)}</b></div>
+  </div>
+
+  <div class="sec">المتبقي</div>
+  <div class="sum-box">
+    <div class="grand"><span>المتبقي</span><span>${money(data.remaining)}</span></div>
+  </div>
+
+  <div class="footer">تقرير حراري · حسب التاريخين</div>
+  </div>
+</body>
+</html>`;
+}
+
+/** Date-range thermal HTML — same 80mm layout as the shift report, totals only. */
+export function periodThermalReportHtml(data: PeriodThermalReportData) {
+  return buildPeriodThermalHtml(data);
+}
+
+/**
+ * Show the period thermal ticket in a visible window, then print it.
+ * Hidden-iframe print never surfaces a report the user can see.
+ */
+export function printPeriodReportThermal(data: PeriodThermalReportData) {
+  const html = buildPeriodThermalHtml(data);
+  try {
+    openPrintHtmlDocument(html, "rms-period-thermal", {
+      autoPrint: true,
+      printerName: "تقرير حراري 80×80",
+    });
+  } catch {
+    openThermalHtmlDocument(html, "rms-period-thermal", "تقرير حراري 80×80");
+  }
+}
